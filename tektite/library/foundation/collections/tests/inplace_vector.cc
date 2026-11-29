@@ -20,6 +20,40 @@
 
 using rainy::foundation::collections::inplace_vector;
 
+namespace {
+    struct throwing_copy {
+        static inline int copies_until_throw = -1;
+        int value;
+        explicit throwing_copy(int v) : value(v) {}
+        throwing_copy(const throwing_copy &other) : value(other.value) {
+            if (copies_until_throw == 0) throw 1;
+            if (copies_until_throw > 0) --copies_until_throw;
+        }
+        throwing_copy(throwing_copy &&) = default;
+        throwing_copy &operator=(const throwing_copy &) = default;
+        throwing_copy &operator=(throwing_copy &&) = default;
+    };
+
+    struct single_pass_iterator {
+        using iterator_category = struct input_tag;
+        using value_type = int;
+        using difference_type = long;
+        using pointer = const int *;
+        using reference = const int &;
+
+        const int *values;
+        int *position;
+        int count;
+        bool at_end;
+
+        reference operator*() const { return values[*position]; }
+        single_pass_iterator &operator++() { ++*position; return *this; }
+        bool operator!=(const single_pass_iterator &other) const {
+            return other.at_end ? *position < count : *position != *other.position;
+        }
+    };
+}
+
 TEST_CASE("inplace_vector construction and size", "[inplace_vector]") {
     SECTION("default construction is empty") {
         constexpr inplace_vector<int, 8> vec{};
@@ -263,4 +297,61 @@ TEST_CASE("inplace_vector works in constant evaluation", "[inplace_vector]") {
         return total;
     };
     STATIC_REQUIRE(make_sum() == 10);
+}
+
+TEST_CASE("inplace_vector respects live storage", "[inplace_vector]") {
+    SECTION("single-pass range constructor") {
+        const int source[]{1, 2, 3};
+        int position = 0;
+        inplace_vector<int, 4> vec(single_pass_iterator{source, &position, 3, false},
+                                   single_pass_iterator{source, &position, 3, true});
+        REQUIRE(vec.size() == 3);
+        CHECK(vec[0] == 1);
+        CHECK(vec[1] == 2);
+        CHECK(vec[2] == 3);
+    }
+    SECTION("insert constructs nontrivial tail elements") {
+        inplace_vector<throwing_copy, 6> vec;
+        vec.emplace_back(1);
+        vec.emplace_back(4);
+        const throwing_copy value{2};
+        vec.insert(vec.begin() + 1, 2, value);
+        CHECK(vec.size() == 4);
+        CHECK(vec[0].value == 1);
+        CHECK(vec[1].value == 2);
+        CHECK(vec[2].value == 2);
+        CHECK(vec[3].value == 4);
+        const throwing_copy extra[]{throwing_copy{5}, throwing_copy{6}};
+        vec.insert(vec.begin() + 2, extra, extra + 2);
+        CHECK(vec.size() == 6);
+        CHECK(vec[2].value == 5);
+        CHECK(vec[3].value == 6);
+        CHECK(vec[5].value == 4);
+    }
+    SECTION("slices and zip use live sizes") {
+        inplace_vector<int, 5> vec{1, 2, 3};
+        CHECK(vec.slice().size() == 3);
+        CHECK(vec.slice(1, 4).empty());
+        CHECK(vec.left(4).empty());
+        auto suffix = vec.right(2);
+        REQUIRE(suffix.size() == 2);
+        CHECK(suffix[0] == 2);
+        CHECK(suffix[1] == 3);
+        inplace_vector<int, 5> other{10, 20};
+        auto zipped = zip_with(vec, other, [](int a, int b) { return a + b; });
+        REQUIRE(zipped.size() == 2);
+        CHECK(zipped[0] == 11);
+        CHECK(zipped[1] == 22);
+    }
+    SECTION("resize retains the constructed prefix on copy failure") {
+        inplace_vector<throwing_copy, 4> vec;
+        vec.emplace_back(1);
+        throwing_copy value{9};
+        throwing_copy::copies_until_throw = 1;
+        CHECK_THROWS_AS(vec.resize(4, value), int);
+        REQUIRE(vec.size() == 2);
+        CHECK(vec[0].value == 1);
+        CHECK(vec[1].value == 9);
+        throwing_copy::copies_until_throw = -1;
+    }
 }

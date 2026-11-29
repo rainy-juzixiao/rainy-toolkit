@@ -16,6 +16,8 @@
 #ifndef RAINY_FOUNDATION_COLLECTIONS_INPLACE_VECTOR_HPP
 #define RAINY_FOUNDATION_COLLECTIONS_INPLACE_VECTOR_HPP
 #include <initializer_list>
+#include <rainy/core/algorithm/minmax.hpp>
+#include <rainy/core/algorithm/modifying.hpp>
 #include <rainy/core/annotations/lifetime_annotation.hpp>
 #include <rainy/core/collections/array.hpp>
 #include <rainy/core/platform.hpp>
@@ -208,11 +210,13 @@ namespace rainy::foundation::collections {
         template <typename Iter, type_traits::other_trans::enable_if_t<type_traits::extras::iterators::is_iterator_v<Iter>, int> = 0>
         RAINY_CONSTEXPR20 inplace_vector(Iter begin, Iter end) {
             assert_type_in_constant_eval();
-            this->unsafe_set_size(static_cast<size_type>(utility::distance(begin, end)));
-            std::size_t index{0};
-            auto elements = this->begin_();
-            for (; begin != end; ++begin, ++index) {
-                utility::construct_in_place(elements[index], *begin);
+            try {
+                for (; begin != end; ++begin) {
+                    emplace_back(*begin);
+                }
+            } catch (...) {
+                clear();
+                throw;
             }
         }
 
@@ -249,11 +253,13 @@ namespace rainy::foundation::collections {
          */
         RAINY_CONSTEXPR20 inplace_vector(std::initializer_list<value_type> ilist) {
             assert_type_in_constant_eval();
-            this->unsafe_set_size(ilist.size());
-            auto elements = this->begin_();
-            auto ilist_elements = ilist.begin();
-            for (std::size_t i = 0; i < size(); ++i) {
-                utility::construct_in_place(elements[i], ilist_elements[i]);
+            try {
+                for (const auto &item : ilist) {
+                    emplace_back(item);
+                }
+            } catch (...) {
+                clear();
+                throw;
             }
         }
 
@@ -274,13 +280,14 @@ namespace rainy::foundation::collections {
          * @return 返回从指定区间复制的子向量；若参数非法则返回空向量
          */
         template <std::size_t NewSize = N>
-        RAINY_NODISCARD RAINY_CONSTEXPR20 rain_fn slice(const std::size_t begin_slice = 0, std::size_t const end_slice = N) const
+        RAINY_NODISCARD RAINY_CONSTEXPR20 rain_fn slice(const size_type begin_slice = 0, size_type const end_slice = npos) const
             -> inplace_vector<value_type, NewSize> {
             assert_type_in_constant_eval();
-            if (const std::size_t distance = end_slice - begin_slice; begin_slice < end_slice && distance <= NewSize) {
+            const auto last = end_slice == npos ? size() : end_slice;
+            if (begin_slice <= last && last <= size() && last - begin_slice <= NewSize) {
                 auto elements = this->begin_();
                 inplace_vector<value_type, NewSize> new_slice{};
-                for (std::size_t start = begin_slice, i = 0; start < end_slice; ++start, ++i) {
+                for (size_type start = begin_slice, i = 0; start < last; ++start, ++i) {
                     new_slice.emplace_back(elements[start]);
                 }
                 return new_slice;
@@ -307,7 +314,7 @@ namespace rainy::foundation::collections {
          */
         template <std::size_t NewSize = N>
         RAINY_NODISCARD RAINY_CONSTEXPR20 rain_fn right(const std::size_t n) const -> inplace_vector<value_type, NewSize> {
-            return slice<NewSize>(N - n, N);
+            return n <= size() ? slice<NewSize>(size() - n, size()) : inplace_vector<value_type, NewSize>{};
         }
 
         /**
@@ -716,10 +723,8 @@ namespace rainy::foundation::collections {
                     (void) utility::addressof(elements[i])->~value_type();
                 }
             } else { // 如果当前大小小于 count，则1) 将追加额外的 默认插入 元素。2) 将追加 value 的额外副本。
-                const size_type old_size = size();
-                this->unsafe_set_size(new_size);
-                for (size_type i = old_size; i < size(); ++i) {
-                    utility::construct_in_place(elements[i], value);
+                while (size() < new_size) {
+                    emplace_back(value);
                 }
             }
         }
@@ -929,54 +934,41 @@ namespace rainy::foundation::collections {
 
         RAINY_CONSTEXPR20 rain_fn insert(const_iterator position, size_type count, const value_type &value) -> iterator {
             assert_type_in_constant_eval();
-            if (size() + count > N) {
+            if (count > N - size()) {
                 std::terminate();
             }
             if (count == 0) {
                 return const_cast<iterator>(position);
             }
             size_type pos = utility::distance(cbegin(), position);
-            auto elements = this->begin_();
-            size_type old_size = size();
-            if (pos < old_size) {
+            const size_type old_size = size();
+            try {
                 for (size_type i = 0; i < count; ++i) {
-                    elements[old_size + i] = value;
+                    emplace_back(value);
                 }
-                core::algorithm::move_backward(elements + pos, elements + old_size, elements + old_size + count);
-                for (size_type i = pos; i < pos + count; ++i) {
-                    elements[i] = value;
-                }
-            } else {
-                for (size_type i = 0; i < count; ++i) {
-                    elements[pos + i] = value;
-                }
+            } catch (...) {
+                while (size() > old_size) pop_back();
+                throw;
             }
-            this->unsafe_set_size(size() + count);
-            return iterator{elements + pos};
+            core::algorithm::rotate(begin() + pos, begin() + old_size, end());
+            return begin() + pos;
         }
 
         template <typename Iter, type_traits::other_trans::enable_if_t<type_traits::extras::iterators::is_iterator_v<Iter>, int> = 0>
         RAINY_CONSTEXPR20 iterator insert(const_iterator position, Iter first, Iter last) {
             assert_type_in_constant_eval();
-            size_type iter_length = utility::distance(first, last);
-            if (size() + iter_length > N) {
-                std::terminate();
-            }
-            if (iter_length == 0) {
-                return const_cast<iterator>(position);
-            }
             size_type pos = utility::distance(cbegin(), position);
-            auto elements = this->begin_();
-            size_type old_size = size();
-            if (pos < old_size) {
-                core::algorithm::move_backward(elements + pos, elements + old_size, elements + old_size + iter_length);
+            const size_type old_size = size();
+            try {
+                for (; first != last; ++first) {
+                    emplace_back(*first);
+                }
+            } catch (...) {
+                while (size() > old_size) pop_back();
+                throw;
             }
-            auto dest = elements + pos;
-            for (; first != last; ++first, ++dest) {
-                *dest = *first;
-            }
-            this->unsafe_set_size(size() + iter_length);
-            return iterator{elements + pos};
+            core::algorithm::rotate(begin() + pos, begin() + old_size, end());
+            return begin() + pos;
         }
 
         RAINY_CONSTEXPR20 iterator insert(utility::in<const_iterator> position, std::initializer_list<value_type> ilist) {
@@ -1114,8 +1106,8 @@ namespace rainy::foundation::collections {
             }
         }
 
-        RAINY_ALWAYS_INLINE static RAINY_CONSTEXPR20 rain_fn range_check(const difference_type offset) noexcept -> void {
-            if (offset >= N) {
+        RAINY_ALWAYS_INLINE RAINY_CONSTEXPR20 rain_fn range_check(const difference_type offset) const noexcept -> void {
+            if (offset < 0 || static_cast<size_type>(offset) >= size()) {
                 std::abort();
             }
         }
@@ -1143,7 +1135,7 @@ namespace rainy::foundation::collections {
                                                        Fx &&func) -> auto {
         using type = decltype(utility::invoke(utility::forward<Fx>(func), left[0], right[0]));
         inplace_vector<type, N> arr;
-        for (std::size_t i = 0; i < N; ++i) {
+        for (decltype(left.size()) i = 0; i < core::algorithm::min(left.size(), right.size()); ++i) {
             arr.emplace_back(utility::invoke(utility::forward<Fx>(func), left[i], right[i]));
         }
         return arr;

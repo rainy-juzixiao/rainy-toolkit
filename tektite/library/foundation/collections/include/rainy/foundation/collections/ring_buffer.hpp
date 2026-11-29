@@ -621,8 +621,9 @@ namespace rainy::foundation::collections {
         template <typename... Args>
         reference emplace_front(Args &&...args) {
             make_room_for_front();
-            head_ = (head_ + capacity_ - 1) % capacity_;
-            traits::construct(alloc_, data_ + head_, utility::forward<Args>(args)...);
+            const size_type new_head = (head_ + capacity_ - 1) % capacity_;
+            traits::construct(alloc_, data_ + new_head, utility::forward<Args>(args)...);
+            head_ = new_head;
             ++size_;
             return data_[head_];
         }

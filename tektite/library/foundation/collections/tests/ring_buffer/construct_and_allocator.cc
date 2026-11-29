@@ -311,3 +311,16 @@ TEST_CASE("ring_buffer - range construction releases storage when a copy throws"
     CHECK_THROWS_AS((ring_buffer<throwing_value>(source, source + 3)), std::runtime_error);
     CHECK(throwing_value::constructed == throwing_value::destroyed);
 }
+
+TEST_CASE("ring_buffer - failed front construction preserves the head", "[ring_buffer][exception]") {
+    ring_buffer<throwing_value> buffer(3);
+    buffer.emplace_back(1);
+    buffer.emplace_back(2);
+    throwing_value value{3};
+    throwing_value::copies_before_throw = 0;
+    CHECK_THROWS(buffer.emplace_front(value));
+    REQUIRE(buffer.size() == 2);
+    CHECK(buffer.front().value == 1);
+    CHECK(buffer.back().value == 2);
+    throwing_value::copies_before_throw = -1;
+}
