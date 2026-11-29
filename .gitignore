@@ -60,6 +60,7 @@ vcpkg_installed
 target/
 /target/doc/
 Cargo.lock
+!/Cargo.lock
 **/*.rs.bk
 .cargo/
 *.cargo
