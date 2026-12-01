@@ -22,10 +22,6 @@
 #include <rainy/core/memory/hazard_pointer.hpp>
 #include <rainy/core/platform.hpp>
 #include <rainy/core/type_traits.hpp>
-#include <rainy/core/functional/functor.hpp>
-#include <rainy/core/memory/allocator.hpp>
-#include <rainy/core/memory/hazard_pointer.hpp>
-#include <rainy/core/concurrency/atomic.hpp>
 
 #if RAINY_USING_MSVC
 #pragma warning(push)
@@ -35,8 +31,10 @@
 
 namespace rainy::foundation::collections::concurrency {
     /**
-     * @brief 用于并发安全的单向链表，用于保证数据安全插入和删除.
-     * @attention 在插入或弹出时，可能产生乱序，仅保证操作是原子性的（x86 only）
+     * @brief 支持并发头部插入与删除的单向链表
+     * @attention push_front、emplace_front、pop_front 与 erase_after(before_begin()) 可并发调用。
+     * 迭代器、front 返回的引用以及使用其他位置的操作，需要调用方排除并发删除。
+     * clear、assign、resize、splice_after、merge、reverse 与 swap 需要调用方排除并发修改。
      * @tparam Ty 值类型
      * @tparam Allocator 需要该分配器能安全分配内存的，不应出现如下情况：内存复用、使用非线程安全的池化分配器
      */
@@ -336,7 +334,8 @@ namespace rainy::foundation::collections::concurrency {
             node *old_head = head_->next.load(core::concurrency::memory_order_acquire);
             do {
                 new_node->next.store(old_head, core::concurrency::memory_order_relaxed);
-            } while (!head_->next.compare_exchange_weak(old_head, new_node, core::concurrency::memory_order_release, core::concurrency::memory_order_acquire));
+            } while (!head_->next.compare_exchange_weak(old_head, new_node, core::concurrency::memory_order_release,
+                                                        core::concurrency::memory_order_acquire));
             guard.released = true;
             size_.fetch_add(1, core::concurrency::memory_order_relaxed);
             return new_node->value;
@@ -355,14 +354,15 @@ namespace rainy::foundation::collections::concurrency {
             node *first;
 
             do {
-                first = hp.protect(head_->next.load());
-                if (!first)
+                first = hp.protect(head_->next);
+                if (!first) {
                     return;
+                }
             } while (!head_->next.compare_exchange_strong(first, first->next.load(core::concurrency::memory_order_acquire),
-                                                          core::concurrency::memory_order_release, core::concurrency::memory_order_acquire));
-            hp.reset_protection();
-            // 使用自定义删除器
+                                                          core::concurrency::memory_order::seq_cst,
+                                                          core::concurrency::memory_order::seq_cst));
             core::memory::hazard_pointer_domain<node>::global().retire(first);
+            hp.reset_protection();
             size_.fetch_sub(1, core::concurrency::memory_order_relaxed);
         }
 
@@ -371,12 +371,12 @@ namespace rainy::foundation::collections::concurrency {
             node *new_node = allocate_node(utility::forward<Args>(args)...);
             node *pos = const_cast<node *>(position.node_ptr);
 
-            auto hp = core::memory::make_hazard_pointer();
             node *next = nullptr;
             do {
-                next = hp.protect(pos->next.load());
+                next = pos->next.load(core::concurrency::memory_order_acquire);
                 new_node->next.store(next, core::concurrency::memory_order_relaxed);
-            } while (!pos->next.compare_exchange_weak(next, new_node, core::concurrency::memory_order_release, core::concurrency::memory_order_acquire));
+            } while (!pos->next.compare_exchange_weak(next, new_node, core::concurrency::memory_order_release,
+                                                      core::concurrency::memory_order_acquire));
             size_.fetch_add(1, core::concurrency::memory_order_relaxed);
             return iterator(new_node);
         }
@@ -416,14 +416,16 @@ namespace rainy::foundation::collections::concurrency {
             node *to_erase;
 
             do {
-                to_erase = hp.protect(pos->next.load());
-                if (!to_erase)
+                to_erase = hp.protect(pos->next);
+                if (!to_erase) {
                     return iterator(nullptr);
+                }
             } while (!pos->next.compare_exchange_weak(to_erase, to_erase->next.load(core::concurrency::memory_order_acquire),
-                                                      core::concurrency::memory_order_release, core::concurrency::memory_order_acquire));
+                                                      core::concurrency::memory_order::seq_cst,
+                                                      core::concurrency::memory_order::seq_cst));
 
-            hp.reset_protection();
             core::memory::hazard_pointer_domain<node>::global().retire(to_erase);
+            hp.reset_protection();
             size_.fetch_sub(1, core::concurrency::memory_order_relaxed);
             return iterator(pos->next.load(core::concurrency::memory_order_acquire));
         }
@@ -432,19 +434,9 @@ namespace rainy::foundation::collections::concurrency {
             node *pos = const_cast<node *>(position.node_ptr);
             node *l = const_cast<node *>(last.node_ptr);
 
-            node *to_erase = pos->next.load(core::concurrency::memory_order_acquire);
-            size_type count = 0;
-
-            while (to_erase && to_erase != l) {
-                node *next = to_erase->next.load(core::concurrency::memory_order_acquire);
-                // 使用自定义删除器
-                core::memory::hazard_pointer_domain<node>::global().retire(to_erase);
-                to_erase = next;
-                ++count;
+            while (pos->next.load(core::concurrency::memory_order_acquire) != l) {
+                erase_after(position);
             }
-
-            pos->next.store(l, core::concurrency::memory_order_release);
-            size_.fetch_sub(count, core::concurrency::memory_order_relaxed);
             return iterator(l);
         }
 
@@ -479,7 +471,7 @@ namespace rainy::foundation::collections::concurrency {
         }
 
         void clear() noexcept {
-            node *curr = head_->next.exchange(nullptr, core::concurrency::memory_order_acquire);
+            node *curr = head_->next.exchange(nullptr, core::concurrency::memory_order::seq_cst);
             while (curr) {
                 node *next = curr->next.load(core::concurrency::memory_order_acquire);
                 // 使用自定义删除器
@@ -533,7 +525,8 @@ namespace rainy::foundation::collections::concurrency {
             do {
                 old_pos_next = pos->next.load(core::concurrency::memory_order_acquire);
                 before_last->next.store(old_pos_next, core::concurrency::memory_order_release);
-            } while (!pos->next.compare_exchange_weak(old_pos_next, f_next, core::concurrency::memory_order_release, core::concurrency::memory_order_relaxed));
+            } while (!pos->next.compare_exchange_weak(old_pos_next, f_next, core::concurrency::memory_order_release,
+                                                      core::concurrency::memory_order_relaxed));
             f->next.store(l, core::concurrency::memory_order_release);
             // 更新大小
             size_type count = 0;
@@ -659,7 +652,8 @@ namespace rainy::foundation::collections::concurrency {
             while (current) {
                 node *next = current->next.load(core::concurrency::memory_order_acquire);
                 // CAS 循环确保安全修改
-                while (!current->next.compare_exchange_weak(next, prev, core::concurrency::memory_order_release, core::concurrency::memory_order_relaxed)) {
+                while (!current->next.compare_exchange_weak(next, prev, core::concurrency::memory_order_release,
+                                                            core::concurrency::memory_order_relaxed)) {
                     // 如果修改失败，next 被其他线程改变，重新读取
                 }
                 prev = current;
@@ -669,7 +663,8 @@ namespace rainy::foundation::collections::concurrency {
             node *old_head_next = nullptr;
             do {
                 old_head_next = head_->next.load(core::concurrency::memory_order_acquire);
-            } while (!head_->next.compare_exchange_weak(old_head_next, prev, core::concurrency::memory_order_release, core::concurrency::memory_order_relaxed));
+            } while (!head_->next.compare_exchange_weak(old_head_next, prev, core::concurrency::memory_order_release,
+                                                        core::concurrency::memory_order_relaxed));
         }
 
         void swap(forward_list &right) noexcept {

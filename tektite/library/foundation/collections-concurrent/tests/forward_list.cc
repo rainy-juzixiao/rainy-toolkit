@@ -420,3 +420,49 @@ TEST_CASE("concurrent forward_list handles range insertion and erasure", "[forwa
     values.clear();
     REQUIRE(values.empty());
 }
+
+TEST_CASE("concurrent forward_list reclaims head nodes during concurrent removal", "[forward_list][concurrency]") {
+    using list_type = forward_list<int>;
+    list_type values;
+    constexpr int worker_count = 4;
+    constexpr int removals_per_worker = 750;
+    constexpr int total = worker_count * removals_per_worker;
+
+    for (int i = 0; i < total; ++i) {
+        values.push_front(i);
+    }
+
+    rainy::core::collections::vector<rainy::foundation::concurrency::thread> threads;
+    for (int worker = 0; worker < worker_count; ++worker) {
+        threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&values, worker] {
+            for (int i = 0; i < removals_per_worker; ++i) {
+                if (worker % 2 == 0) {
+                    values.pop_front();
+                } else {
+                    values.erase_after(values.before_begin());
+                }
+                if (i % 8 == 0) {
+                    rainy::core::memory::hazard_pointer_domain<list_type::node>::global().reclaim();
+                }
+            }
+        });
+    }
+    threads.clear();
+
+    REQUIRE(values.empty());
+    REQUIRE(values.size() == 0);
+    rainy::core::memory::hazard_pointer_domain<list_type::node>::global().reclaim();
+}
+
+TEST_CASE("concurrent forward_list range erasure survives automatic reclamation", "[forward_list]") {
+    forward_list<int> values;
+    for (int i = 0; i < 400; ++i) {
+        values.push_front(i);
+    }
+
+    values.erase_after(values.begin(), values.end());
+
+    REQUIRE(values.size() == 1);
+    REQUIRE(values.front() == 399);
+    REQUIRE(++values.begin() == values.end());
+}
