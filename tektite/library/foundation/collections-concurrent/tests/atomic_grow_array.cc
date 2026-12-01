@@ -7,6 +7,10 @@ using rainy::foundation::collections::concurrency::atomic_grow_array;
 
 TEST_CASE("atomic_grow_array grows without moving elements", "[atomic_grow_array]") {
     atomic_grow_array<int> values;
+    REQUIRE(values.empty());
+    values.reserve(8);
+    REQUIRE(values.capacity() >= 8);
+    REQUIRE(values.empty());
     values[0] = 17;
     int *first = &values[0];
     values[100] = 23;
@@ -16,6 +20,19 @@ TEST_CASE("atomic_grow_array grows without moving elements", "[atomic_grow_array
     REQUIRE(values[0] == 17);
     REQUIRE(values[100] == 23);
     REQUIRE(values.try_get(101) == nullptr);
+    REQUIRE(values.front() == 17);
+    REQUIRE(values.back() == 23);
+    REQUIRE(values.at(100) == 23);
+    REQUIRE_THROWS(values.at(101));
+    const auto &read_only = values;
+    REQUIRE(read_only.at(0) == 17);
+    REQUIRE(values.push_back(31) == 31);
+    REQUIRE(values.size() == 102);
+    REQUIRE(values.back() == 31);
+    auto view = values.snapshot();
+    REQUIRE(view.size() == 102);
+    auto it = view.begin();
+    REQUIRE(*it == 17);
 }
 
 TEST_CASE("atomic_grow_array supports concurrent growth", "[atomic_grow_array][concurrency]") {
@@ -34,5 +51,28 @@ TEST_CASE("atomic_grow_array supports concurrent growth", "[atomic_grow_array][c
         for (int i = 0; i < 100; ++i) {
             REQUIRE(values[worker * 100 + i] == worker + 1);
         }
+    }
+}
+
+TEST_CASE("atomic_grow_array reserves distinct append indices", "[atomic_grow_array][concurrency]") {
+    atomic_grow_array<int> values;
+    rainy::core::collections::vector<rainy::foundation::concurrency::thread> threads;
+    for (int worker = 0; worker < 4; ++worker) {
+        threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&values, worker] {
+            for (int i = 0; i < 100; ++i) {
+                values.push_back(worker + 1);
+            }
+        });
+    }
+    threads.clear();
+    REQUIRE(values.size() == 400);
+    int counts[4]{};
+    for (auto value: values.snapshot()) {
+        REQUIRE(value >= 1);
+        REQUIRE(value <= 4);
+        ++counts[value - 1];
+    }
+    for (auto count: counts) {
+        REQUIRE(count == 100);
     }
 }
