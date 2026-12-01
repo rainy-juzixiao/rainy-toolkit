@@ -133,12 +133,11 @@ SCENARIO("concurrent push_front/pop_front in multiple threads", "[forward_list][
         WHEN("multiple threads push elements concurrently") {
             rainy::core::collections::vector<rainy::foundation::concurrency::thread> threads;
             for (int t = 0; t < num_threads; ++t) {
-                threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join,
-                                     [&list, t, num_ops_per_thread]() {
-                                         for (int i = 0; i < num_ops_per_thread; ++i) {
-                                             list.push_front(t * num_ops_per_thread + i);
-                                         }
-                                     });
+                threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&list, t, num_ops_per_thread]() {
+                    for (int i = 0; i < num_ops_per_thread; ++i) {
+                        list.push_front(t * num_ops_per_thread + i);
+                    }
+                });
             }
             threads.clear();
             THEN("all elements should be present") {
@@ -183,16 +182,15 @@ SCENARIO("concurrent push and pop mixed operations", "[forward_list][concurrency
             rainy::core::collections::vector<rainy::foundation::concurrency::thread> threads;
 
             for (int t = 0; t < num_threads; ++t) {
-                threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join,
-                                     [&list, t, num_ops_per_thread]() {
-                                         for (int i = 0; i < num_ops_per_thread; ++i) {
-                                             if (i % 2 == 0) {
-                                                 list.push_front(t * num_ops_per_thread + i);
-                                             } else {
-                                                 list.pop_front();
-                                             }
-                                         }
-                                     });
+                threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&list, t, num_ops_per_thread]() {
+                    for (int i = 0; i < num_ops_per_thread; ++i) {
+                        if (i % 2 == 0) {
+                            list.push_front(t * num_ops_per_thread + i);
+                        } else {
+                            list.pop_front();
+                        }
+                    }
+                });
             }
             threads.clear();
 
@@ -316,10 +314,10 @@ SCENARIO("concurrent splice and merge operations", "[forward_list][concurrency]"
         }
 
         WHEN("threads splice and merge concurrently") {
-            rainy::foundation::concurrency::thread t1(
-                rainy::foundation::concurrency::thread::policy::auto_join, [&]() { list1.merge(list2); });
-            rainy::foundation::concurrency::thread t2(
-                rainy::foundation::concurrency::thread::policy::auto_join, [&]() { list2.merge(list1); });
+            rainy::foundation::concurrency::thread t1(rainy::foundation::concurrency::thread::policy::auto_join,
+                                                      [&]() { list1.merge(list2); });
+            rainy::foundation::concurrency::thread t2(rainy::foundation::concurrency::thread::policy::auto_join,
+                                                      [&]() { list2.merge(list1); });
 
             THEN("the total number of elements should be correct") {
                 REQUIRE(list1.size() + list2.size() == 2000);
@@ -377,4 +375,48 @@ TEST_CASE("forward_list assign preserves input order", "[forward_list][assign]")
     REQUIRE(*it++ == 7);
     REQUIRE(*it++ == 7);
     REQUIRE(it == list.end());
+}
+
+TEST_CASE("concurrent forward_list preserves every inserted value", "[forward_list][concurrency]") {
+    forward_list<int> values;
+    rainy::core::collections::vector<rainy::foundation::concurrency::thread> threads;
+    for (int worker = 0; worker < 4; ++worker) {
+        threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&values, worker] {
+            for (int i = 0; i < 200; ++i) {
+                values.push_front(worker * 200 + i);
+            }
+        });
+    }
+    threads.clear();
+    REQUIRE(values.size() == 800);
+    bool seen[800]{};
+    int count = 0;
+    for (int value: values) {
+        REQUIRE(value >= 0);
+        REQUIRE(value < 800);
+        REQUIRE_FALSE(seen[value]);
+        seen[value] = true;
+        ++count;
+    }
+    REQUIRE(count == 800);
+    for (bool present: seen) {
+        REQUIRE(present);
+    }
+}
+
+TEST_CASE("concurrent forward_list handles range insertion and erasure", "[forward_list]") {
+    forward_list<int> values;
+    int input[]{1, 2, 3, 4};
+    values.insert_after(values.before_begin(), input, input + 4);
+    rainy::core::collections::vector<int> copied;
+    for (int value: values) {
+        copied.push_back(value);
+    }
+    REQUIRE(copied == rainy::core::collections::vector<int>{1, 2, 3, 4});
+    auto before = values.begin();
+    values.erase_after(before, values.end());
+    REQUIRE(values.size() == 1);
+    REQUIRE(values.front() == 1);
+    values.clear();
+    REQUIRE(values.empty());
 }
