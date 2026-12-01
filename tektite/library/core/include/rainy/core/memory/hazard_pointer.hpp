@@ -299,6 +299,7 @@ namespace rainy::core::memory {
          * @return 全局 hazard_pointer_domain 的引用
          */
         static hazard_pointer_domain &global() {
+            implements::hazard_pointer_registry::instance();
             static hazard_pointer_domain instance;
             return instance;
         }
