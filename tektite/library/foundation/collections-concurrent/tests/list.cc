@@ -151,3 +151,74 @@ TEST_CASE("concurrent bidirectional list transfers safely in both directions", "
     REQUIRE(right.size() == 1);
     REQUIRE(left.front() != right.front());
 }
+
+TEST_CASE("concurrent bidirectional list handles empty and overlapping ranges", "[concurrent_list]") {
+    list<int> values;
+    REQUIRE_THROWS(values.front());
+    REQUIRE_THROWS(values.back());
+    values.pop_front();
+    values.pop_back();
+    values.splice(0, values);
+    REQUIRE(values.empty());
+    int input[]{0, 1, 2, 3, 4};
+    values.assign(input, input + 5);
+    values.splice(2, values, 1, 3);
+    REQUIRE(values.snapshot() == rainy::core::collections::vector<int>{0, 1, 2, 3, 4});
+    values.splice(0, values, 2, 2);
+    REQUIRE(values.snapshot() == rainy::core::collections::vector<int>{2, 3, 0, 1, 4});
+    values.splice(values.size(), values, 0, 2);
+    REQUIRE(values.snapshot() == rainy::core::collections::vector<int>{0, 1, 4, 2, 3});
+    values.assign(0, 7);
+    REQUIRE(values.empty());
+}
+
+TEST_CASE("concurrent bidirectional list supports guarded iterator modifiers", "[concurrent_list]") {
+    list<int> values;
+    int input[]{1, 2, 3};
+    values.assign_range(input);
+    {
+        auto guard = values.write();
+        auto it = guard.begin();
+        ++it;
+        guard->erase(it);
+        guard->insert(guard.end(), 4);
+        int more[]{5, 6};
+        guard.insert_range(guard.end(), more);
+    }
+    REQUIRE(values.snapshot() == rainy::core::collections::vector<int>{1, 3, 4, 5, 6});
+    {
+        auto guard = values.read();
+        auto it = guard.rbegin();
+        REQUIRE(*it++ == 6);
+        REQUIRE(*it++ == 5);
+        REQUIRE(*it++ == 4);
+        REQUIRE(*it++ == 3);
+        REQUIRE(*it++ == 1);
+        REQUIRE(it == guard.rend());
+    }
+}
+
+TEST_CASE("concurrent bidirectional list preserves every concurrent insertion", "[concurrent_list][concurrency]") {
+    list<int> values;
+    rainy::core::collections::vector<rainy::foundation::concurrency::thread> threads;
+    for (int worker = 0; worker < 4; ++worker) {
+        threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&values, worker] {
+            for (int i = 0; i < 200; ++i) {
+                values.push_back(worker * 200 + i);
+            }
+        });
+    }
+    threads.clear();
+    auto snapshot = values.snapshot();
+    REQUIRE(snapshot.size() == 800);
+    bool seen[800]{};
+    for (int value: snapshot) {
+        REQUIRE(value >= 0);
+        REQUIRE(value < 800);
+        REQUIRE_FALSE(seen[value]);
+        seen[value] = true;
+    }
+    for (bool present: seen) {
+        REQUIRE(present);
+    }
+}
