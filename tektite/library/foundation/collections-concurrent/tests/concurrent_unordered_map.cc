@@ -308,3 +308,66 @@ TEST_CASE("concurrent unordered map read guard blocks writers", "[concurrent_uno
     REQUIRE(completed.load());
     REQUIRE(values.at(1) == 2);
 }
+
+TEST_CASE("concurrent unordered map merge keeps conflicting source nodes", "[concurrent_unordered_map]") {
+    concurrent_unordered_map<int, int> destination;
+    concurrent_unordered_map<int, int> source;
+    REQUIRE(destination.emplace(1, 10));
+    REQUIRE(source.emplace(1, 20));
+    REQUIRE(source.emplace(2, 30));
+    const int *original_address = nullptr;
+    REQUIRE(source.with_value(2, [&](const int &value) { original_address = &value; }));
+    destination.merge(source);
+    REQUIRE(destination.size() == 2);
+    REQUIRE(source.size() == 1);
+    REQUIRE(destination.at(1) == 10);
+    REQUIRE(destination.at(2) == 30);
+    const int *transferred_address = nullptr;
+    REQUIRE(destination.with_value(2, [&](const int &value) { transferred_address = &value; }));
+    REQUIRE(transferred_address == original_address);
+    REQUIRE(source.at(1) == 20);
+    destination.merge(destination);
+    REQUIRE(destination.size() == 2);
+}
+
+TEST_CASE("concurrent unordered multimap merge transfers every node", "[concurrent_unordered_multimap]") {
+    concurrent_unordered_multimap<int, int> destination;
+    concurrent_unordered_multimap<int, int> source;
+    REQUIRE(destination.emplace(1, 10));
+    REQUIRE(source.emplace(1, 20));
+    REQUIRE(source.emplace(1, 30));
+    REQUIRE(source.emplace(2, 40));
+    destination.merge(source);
+    REQUIRE(source.empty());
+    REQUIRE(destination.size() == 4);
+    REQUIRE(destination.count(1) == 3);
+    REQUIRE(destination.count(2) == 1);
+}
+
+TEST_CASE("concurrent unordered maps merge safely in opposite directions", "[concurrent_unordered_map][concurrency]") {
+    concurrent_unordered_map<int, int> left;
+    concurrent_unordered_map<int, int> right;
+    for (int key = 0; key < 100; ++key) {
+        REQUIRE(left.emplace(key, key));
+        REQUIRE(right.emplace(key + 100, key + 100));
+    }
+    rainy::foundation::concurrency::thread first(rainy::foundation::concurrency::thread::policy::auto_join,
+                                                 [&] { left.merge(right); });
+    rainy::foundation::concurrency::thread second(rainy::foundation::concurrency::thread::policy::auto_join,
+                                                  [&] { right.merge(left); });
+    first.join();
+    second.join();
+    REQUIRE(left.size() + right.size() == 200);
+    bool seen[200]{};
+    for (const auto &entry: left.snapshot()) {
+        REQUIRE_FALSE(seen[entry.first]);
+        seen[entry.first] = true;
+    }
+    for (const auto &entry: right.snapshot()) {
+        REQUIRE_FALSE(seen[entry.first]);
+        seen[entry.first] = true;
+    }
+    for (bool present: seen) {
+        REQUIRE(present);
+    }
+}
