@@ -19,6 +19,24 @@ TEST_CASE("concurrent_map basic operations", "[concurrent_map]") {
     REQUIRE(values.erase(1));
     REQUIRE_FALSE(values.contains(1));
     REQUIRE(values.empty());
+    REQUIRE(values.count(1) == 0);
+    REQUIRE(values.emplace(2, 40));
+    REQUIRE(values.count(2) == 1);
+    REQUIRE(values.at(2) == 40);
+    REQUIRE(values.with_value(2, [](int &value) { value = 41; }));
+    REQUIRE(values.at(2) == 41);
+    REQUIRE_THROWS(values.at(3));
+    REQUIRE(values.snapshot().size() == 1);
+    REQUIRE(values.erase_if([](const auto &entry) { return entry.first == 2; }) == 1);
+    REQUIRE(values.empty());
+    REQUIRE(values.insert_or_assign(2, 42));
+    values.clear();
+    REQUIRE(values.empty());
+    rainy::core::container::pair<const int, int> entries[]{{3, 30}, {4, 40}};
+    values.insert(entries, entries + 2);
+    REQUIRE(values.size() == 2);
+    REQUIRE(values.find(4, output));
+    REQUIRE(output == 40);
 }
 
 TEST_CASE("concurrent_map inserts across threads", "[concurrent_map][concurrency]") {
