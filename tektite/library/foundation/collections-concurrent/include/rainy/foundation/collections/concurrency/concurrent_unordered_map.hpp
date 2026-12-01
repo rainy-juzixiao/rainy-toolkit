@@ -611,6 +611,47 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
+         * @brief 将另一映射中可插入的节点转移到当前映射。
+         * @param other 源映射
+         * @attention 转移期间同时锁定两个映射的所有分段。
+         */
+        void merge(basic_concurrent_unordered_map &other) {
+            if (this == &other) {
+                return;
+            }
+            foundation::concurrency::unique_lock transfer_lock(transfer_mutex_);
+            auto destination_guard = read();
+            auto source_guard = other.read();
+            for (auto &source: other.stripes_) {
+                for (auto it = source.values.begin(); it != source.values.end();) {
+                    auto current = it++;
+                    auto &destination = stripe_for(current->first);
+                    if constexpr (!Multi) {
+                        if (destination.values.contains(current->first)) {
+                            continue;
+                        }
+                    }
+                    destination.values.reserve(destination.values.size() + 1);
+                    auto node = source.values.extract(current);
+                    try {
+                        auto result = destination.values.insert(utility::move(node));
+                        if (result.inserted) {
+                            size_.fetch_add(1, core::concurrency::memory_order_relaxed);
+                            other.size_.fetch_sub(1, core::concurrency::memory_order_relaxed);
+                        } else {
+                            source.values.insert(utility::move(result.node));
+                        }
+                    } catch (...) {
+                        if (!node.empty()) {
+                            source.values.insert(utility::move(node));
+                        }
+                        throw;
+                    }
+                }
+            }
+        }
+
+        /**
          * @brief 删除所有元素。与其他并发操作逐段同步。
          */
         void clear() {
@@ -832,6 +873,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         mutable stripe stripes_[stripe_count];
+        inline static foundation::concurrency::mutex transfer_mutex_{};
         Hash hasher_{};
         KeyEqual key_equal_{};
         core::concurrency::atomic<size_type> size_{0};
