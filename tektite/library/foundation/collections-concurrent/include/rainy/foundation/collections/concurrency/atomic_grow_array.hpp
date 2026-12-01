@@ -3,17 +3,60 @@
 
 #include <rainy/core/concurrency/atomic.hpp>
 #include <rainy/core/diagnostics/exceptions.hpp>
+#include <rainy/core/memory/hazard_pointer.hpp>
 #include <rainy/core/utility/move_iterator.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
+
+namespace rainy::foundation::collections::implements {
+    /**
+     * @brief 持有一个稳定地址的数组存储块。
+     * @tparam Ty 元素类型
+     */
+    template <typename Ty>
+    struct atomic_grow_array_block {
+        atomic_grow_array_block *previous;
+        decltype(sizeof(0)) start;
+        decltype(sizeof(0)) capacity;
+        Ty *values;
+
+        ~atomic_grow_array_block() {
+            delete[] values;
+        }
+    };
+
+    /**
+     * @brief 管理同一轮增长产生的存储块。
+     * @tparam Ty 元素类型
+     */
+    template <typename Ty>
+    struct atomic_grow_array_generation {
+        using block = atomic_grow_array_block<Ty>;
+        core::concurrency::atomic<block *> latest{nullptr};
+
+        ~atomic_grow_array_generation() {
+            auto *current = latest.load(core::concurrency::memory_order_acquire);
+            while (current) {
+                auto *previous = current->previous;
+                delete current;
+                current = previous;
+            }
+        }
+    };
+}
 
 namespace rainy::foundation::collections::concurrency {
     /**
      * @brief 按需扩展的并发索引数组。
      * @tparam Ty 元素类型，要求可默认构造
-     * @attention 元素地址在扩容后保持稳定；调用方负责同步同一元素的读写。析构时不得有并发访问。
+     * @attention 元素地址在扩容后保持稳定；clear 会使裸引用和指针失效。调用方负责同步同一元素的读写。
+     * 析构时不得有并发访问。
      */
     template <typename Ty>
     class atomic_grow_array {
+    private:
+        using block = implements::atomic_grow_array_block<Ty>;
+        using generation = implements::atomic_grow_array_generation<Ty>;
+
     public:
         using value_type = Ty;
         using size_type = decltype(sizeof(0));
@@ -21,6 +64,36 @@ namespace rainy::foundation::collections::concurrency {
         using const_reference = const value_type &;
         using pointer = value_type *;
         using const_pointer = const value_type *;
+
+        /**
+         * @brief 持有存储块保护的元素读取句柄。
+         */
+        class guarded_pointer {
+        public:
+            guarded_pointer(core::memory::hazard_pointer protection, const_pointer value) noexcept :
+                protection_(utility::move(protection)), value_(value) {
+            }
+
+            const_pointer get() const noexcept {
+                return value_;
+            }
+
+            const_reference operator*() const noexcept {
+                return *value_;
+            }
+
+            const_pointer operator->() const noexcept {
+                return value_;
+            }
+
+            explicit operator bool() const noexcept {
+                return value_ != nullptr;
+            }
+
+        private:
+            core::memory::hazard_pointer protection_;
+            const_pointer value_;
+        };
 
         class const_iterator {
         public:
@@ -69,12 +142,8 @@ namespace rainy::foundation::collections::concurrency {
         atomic_grow_array &operator=(const atomic_grow_array &) = delete;
 
         ~atomic_grow_array() {
-            auto *current = head_.load(core::concurrency::memory_order_acquire);
-            while (current) {
-                auto *previous = current->previous;
-                delete[] current->values;
-                delete current;
-                current = previous;
+            if (auto *current = head_.load(core::concurrency::memory_order_acquire)) {
+                core::memory::hazard_pointer_domain<generation>::global().retire(current);
             }
         }
 
@@ -111,8 +180,10 @@ namespace rainy::foundation::collections::concurrency {
         /**
          * @brief 返回已分配的元素容量。
          */
-        size_type capacity() const noexcept {
-            auto *current = head_.load(core::concurrency::memory_order_acquire);
+        size_type capacity() const {
+            auto protection = core::memory::make_hazard_pointer();
+            auto *group = protection.protect(head_);
+            auto *current = group ? group->latest.load(core::concurrency::memory_order_acquire) : nullptr;
             return current ? current->capacity : 0;
         }
 
@@ -124,8 +195,22 @@ namespace rainy::foundation::collections::concurrency {
             if (count > max_size()) {
                 core::exceptions::logic::throw_length_error("atomic_grow_array: capacity exceeded");
             }
-            if (count > capacity()) {
+            if (count != 0) {
                 grow(count - 1);
+            }
+        }
+
+        /**
+         * @brief 清空数组并延迟回收受保护的旧存储块。
+         * @attention 原有引用和裸指针在调用后失效；受保护读取句柄可继续读取旧元素。
+         */
+        void clear() {
+            foundation::concurrency::unique_lock publication_lock(publication_mutex_);
+            foundation::concurrency::unique_lock growth_lock(growth_mutex_);
+            auto *previous = head_.exchange(nullptr, core::concurrency::memory_order::seq_cst);
+            size_.store(0, core::concurrency::memory_order_release);
+            if (previous) {
+                core::memory::hazard_pointer_domain<generation>::global().retire(previous);
             }
         }
 
@@ -136,7 +221,8 @@ namespace rainy::foundation::collections::concurrency {
          */
         value_type &operator[](size_type index) {
             foundation::concurrency::unique_lock publication_lock(publication_mutex_);
-            auto *current = head_.load(core::concurrency::memory_order_acquire);
+            auto *group = head_.load(core::concurrency::memory_order_acquire);
+            auto *current = group ? group->latest.load(core::concurrency::memory_order_acquire) : nullptr;
             if (!current || index >= current->capacity) {
                 current = grow(index);
             }
@@ -169,6 +255,25 @@ namespace rainy::foundation::collections::concurrency {
         }
 
         /**
+         * @brief 获取受保护的已发布元素。
+         * @param index 元素索引
+         * @return 可在并发清空后继续读取旧元素的句柄
+         */
+        guarded_pointer guarded_get(size_type index) const {
+            auto protection = core::memory::make_hazard_pointer();
+            auto *group = protection.protect(head_);
+            auto *current = group ? group->latest.load(core::concurrency::memory_order_acquire) : nullptr;
+            if (index >= size()) {
+                return guarded_pointer(utility::move(protection), nullptr);
+            }
+            while (current && index < current->start) {
+                current = current->previous;
+            }
+            const_pointer value = current && index < current->capacity ? current->values + index - current->start : nullptr;
+            return guarded_pointer(utility::move(protection), value);
+        }
+
+        /**
          * @brief 构造值并追加到末尾。
          * @param args 值构造参数
          * @return 新元素引用
@@ -183,32 +288,26 @@ namespace rainy::foundation::collections::concurrency {
          * @brief 查询已经发布的索引。
          * @param index 元素索引
          * @return 元素指针；未发布时返回空指针
+         * @attention 与 clear 并发时应改用 guarded_get。
          */
-        value_type *try_get(size_type index) noexcept {
+        value_type *try_get(size_type index) {
             if (index >= size()) {
                 return nullptr;
             }
-            auto *current = head_.load(core::concurrency::memory_order_acquire);
-            while (current && index < current->start) {
-                current = current->previous;
-            }
-            return current && index < current->capacity ? current->values + index - current->start : nullptr;
+            return const_cast<value_type *>(guarded_get(index).get());
         }
 
         /**
          * @brief 查询已经发布的索引。
          * @param index 元素索引
          * @return 元素指针；未发布时返回空指针
+         * @attention 与 clear 并发时应改用 guarded_get。
          */
-        const value_type *try_get(size_type index) const noexcept {
+        const value_type *try_get(size_type index) const {
             if (index >= size()) {
                 return nullptr;
             }
-            auto *current = head_.load(core::concurrency::memory_order_acquire);
-            while (current && index < current->start) {
-                current = current->previous;
-            }
-            return current && index < current->capacity ? current->values + index - current->start : nullptr;
+            return guarded_get(index).get();
         }
 
         /**
@@ -284,7 +383,8 @@ namespace rainy::foundation::collections::concurrency {
                 core::exceptions::logic::throw_length_error("atomic_grow_array: size exceeded");
             }
             reserve(index + 1);
-            auto *current = head_.load(core::concurrency::memory_order_acquire);
+            auto *group = head_.load(core::concurrency::memory_order_acquire);
+            auto *current = group->latest.load(core::concurrency::memory_order_acquire);
             while (index < current->start) {
                 current = current->previous;
             }
@@ -294,19 +394,13 @@ namespace rainy::foundation::collections::concurrency {
             return slot;
         }
 
-        struct block {
-            block *previous;
-            size_type start;
-            size_type capacity;
-            value_type *values;
-        };
-
         block *grow(size_type index) {
             if (index == static_cast<size_type>(-1)) {
                 core::exceptions::logic::throw_length_error("atomic_grow_array: index exceeds capacity");
             }
             foundation::concurrency::unique_lock lock(growth_mutex_);
-            auto *current = head_.load(core::concurrency::memory_order_acquire);
+            auto *group = head_.load(core::concurrency::memory_order_acquire);
+            auto *current = group ? group->latest.load(core::concurrency::memory_order_acquire) : nullptr;
             if (current && index < current->capacity) {
                 return current;
             }
@@ -315,19 +409,30 @@ namespace rainy::foundation::collections::concurrency {
             if (next <= index || next < start) {
                 next = index + 1;
             }
-            auto *values = new value_type[next - start]{};
-            block *created;
+            auto *fresh = group ? nullptr : new generation;
             try {
-                created = new block{current, start, next, values};
+                auto *values = new value_type[next - start]{};
+                block *created;
+                try {
+                    created = new block{current, start, next, values};
+                } catch (...) {
+                    delete[] values;
+                    throw;
+                }
+                if (fresh) {
+                    fresh->latest.store(created, core::concurrency::memory_order_relaxed);
+                    head_.store(fresh, core::concurrency::memory_order_release);
+                } else {
+                    group->latest.store(created, core::concurrency::memory_order_release);
+                }
+                return created;
             } catch (...) {
-                delete[] values;
+                delete fresh;
                 throw;
             }
-            head_.store(created, core::concurrency::memory_order_release);
-            return created;
         }
 
-        core::concurrency::atomic<block *> head_{nullptr};
+        core::concurrency::atomic<generation *> head_{nullptr};
         core::concurrency::atomic<size_type> size_{0};
         foundation::concurrency::mutex growth_mutex_;
         foundation::concurrency::mutex publication_mutex_;
