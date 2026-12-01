@@ -166,12 +166,15 @@ namespace rainy::core::memory {
          * @tparam Ty The type of the pointed-to object
          * @param ptr The pointer to protect
          * @return The protected pointer, or nullptr if no hazard slot is available
+         * @attention The caller must keep ptr alive until protection is published. Use the atomic-source overload for a concurrently
+         * removed pointer.
          *
          * \lang simp-chinese
          * @brief 保护给定的指针，使其免于被回收
          * @tparam Ty 所指向对象的类型
          * @param ptr 要保护的指针
          * @return 被保护的指针；如果没有可用的 hazard 槽位则返回 nullptr
+         * @attention 调用方必须保证 ptr 在保护发布前仍然存活。并发删除的指针应使用原子源重载。
          */
         template <typename Ty>
         Ty *protect(Ty *ptr) noexcept {
@@ -180,6 +183,27 @@ namespace rainy::core::memory {
                 return static_cast<Ty *>(slot_->load());
             }
             return nullptr;
+        }
+
+        /**
+         * \lang english
+         * @brief Protects a pointer loaded from an atomic source and validates that it remains current.
+         * @tparam Ty The type of the pointed-to object
+         * @param src The atomic source of the pointer
+         * @return The protected pointer, or nullptr if the source is empty
+         *
+         * \lang simp-chinese
+         * @brief 保护从原子源读取的指针，并验证它仍为当前值
+         * @tparam Ty 所指向对象的类型
+         * @param src 指针的原子源
+         * @return 受保护的指针；源为空时返回 nullptr
+         */
+        template <typename Ty>
+        Ty *protect(const concurrency::atomic<Ty *> &src) noexcept {
+            Ty *ptr = src.load(concurrency::memory_order::seq_cst);
+            while (!try_protect(ptr, src)) {
+            }
+            return ptr;
         }
 
         /**
@@ -201,7 +225,7 @@ namespace rainy::core::memory {
         bool try_protect(Ty *&ptr, const concurrency::atomic<Ty *> &src) noexcept {
             Ty *old = ptr;
             reset_protection(old);
-            ptr = src.load(concurrency::memory_order_acquire);
+            ptr = src.load(concurrency::memory_order::seq_cst);
             if (old != ptr) {
                 reset_protection();
             }
@@ -225,7 +249,7 @@ namespace rainy::core::memory {
                 slot_->store(nullptr, concurrency::memory_order_release);
                 return;
             }
-            slot_->store(static_cast<void *>(const_cast<Ty *>(ptr)), concurrency::memory_order_release);
+            slot_->store(static_cast<void *>(const_cast<Ty *>(ptr)), concurrency::memory_order::seq_cst);
         }
 
         /**

@@ -1,5 +1,5 @@
 /*
-* Copyright 2025 rainy-juzixiao
+ * Copyright 2025 rainy-juzixiao
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -43,7 +43,7 @@ namespace {
         }
 
         int value;
-        rainy::core::concurrency::atomic<stack_node*> next{nullptr};
+        rainy::core::concurrency::atomic<stack_node *> next{nullptr};
         static rainy::core::concurrency::atomic<int> live_count;
     };
     rainy::core::concurrency::atomic<int> stack_node::live_count{0};
@@ -175,7 +175,7 @@ TEST_CASE("HazardPointer ConcurrentRetirement") {
         });
     }
 
-    for (auto& t : threads) {
+    for (auto &t: threads) {
         t.join();
     }
 
@@ -216,10 +216,11 @@ TEST_CASE("HazardPointer ConcurrentProtectionAndRetirement") {
 
 TEST_CASE("HazardPointer CustomType") {
     struct TestNode {
-        explicit TestNode(const int v) : value(v), next(nullptr) {}
+        explicit TestNode(const int v) : value(v), next(nullptr) {
+        }
 
         int value;
-        std::atomic<TestNode*> next; // NOLINT
+        std::atomic<TestNode *> next; // NOLINT
     };
     auto hp = hazard_pointer_domain<TestNode>::global().acquire();
     rainy_let node = new TestNode(42);
@@ -235,7 +236,7 @@ TEST_CASE("HazardPointer CustomType") {
 
 TEST_CASE("HazardPointer AutomaticReclamation") {
     rainy_const initial_stats = hazard_pointer_domain<int>::global().get_stats();
-    constexpr int NUM_OBJECTS = 100;  // Should exceed RECLAIM_THRESHOLD
+    constexpr int NUM_OBJECTS = 100; // Should exceed RECLAIM_THRESHOLD
     for (int i = 0; i < NUM_OBJECTS; ++i) {
         rainy_const ptr = new int(i);
         hazard_pointer_domain<int>::global().retire(ptr);
@@ -291,14 +292,14 @@ TEST_CASE("HazardPointer StressTest") {
 TEST_CASE("HazardPointer TryProtect") {
     using rainy::core::concurrency::atomic;
     using rainy::core::concurrency::memory_order_relaxed;
-    atomic<int*> src{nullptr};
+    atomic<int *> src{nullptr};
     int a = 1;
     int b = 2;
     auto hp = hazard_pointer_domain<int>::global().acquire();
 
     // 指针未变化:保护成功
     src.store(&a, memory_order_relaxed);
-    int* p = &a;
+    int *p = &a;
     REQUIRE(hp.try_protect(p, src));
     REQUIRE(hp.get_protected() == &a);
     REQUIRE(p == &a);
@@ -320,6 +321,25 @@ TEST_CASE("HazardPointer MakeHazardPointer") {
     hp.reset_protection();
     REQUIRE_FALSE(hp.is_protected());
     delete ptr;
+}
+
+TEST_CASE("HazardPointer ProtectAtomicSource") {
+    rainy::core::concurrency::atomic<int *> source{nullptr};
+    int first = 1;
+    int second = 2;
+    auto hp = make_hazard_pointer();
+
+    source.store(&first);
+    REQUIRE(hp.protect(source) == &first);
+    REQUIRE(hp.get_protected() == &first);
+
+    source.store(&second);
+    REQUIRE(hp.protect(source) == &second);
+    REQUIRE(hp.get_protected() == &second);
+
+    source.store(nullptr);
+    REQUIRE(hp.protect(source) == nullptr);
+    REQUIRE_FALSE(hp.is_protected());
 }
 
 TEST_CASE("HazardPointer ProtectReturnsPointer") {
@@ -349,20 +369,19 @@ TEST_CASE("HazardPointer SlotReuseAfterDestruction") {
 TEST_CASE("HazardPointer SlotExhaustionThrows") {
     // 每线程最多 MAX_HAZARDS_PER_THREAD 个槽位,第 9 个 acquire 应抛出运行时错误
     std::array<hazard_pointer, implements::thread_hazard_list::MAX_HAZARDS_PER_THREAD> hps;
-    REQUIRE_THROWS_AS(hazard_pointer_domain<int>::global().acquire(),
-                      rainy::core::exceptions::runtime::runtime_error);
+    REQUIRE_THROWS_AS(hazard_pointer_domain<int>::global().acquire(), rainy::core::exceptions::runtime::runtime_error);
 }
 
 TEST_CASE("HazardPointer EightSlotsAllProtected") {
     drain_reclamation();
     std::array<hazard_pointer, 8> hps;
-    std::array<int*, 8> ptrs{};
+    std::array<int *, 8> ptrs{};
     for (std::size_t i = 0; i < hps.size(); ++i) {
         ptrs[i] = new int(static_cast<int>(i));
         hps[i].protect(ptrs[i]);
         REQUIRE(hps[i].is_protected());
     }
-    for (auto* p : ptrs) {
+    for (auto *p: ptrs) {
         hazard_pointer_domain<int>::global().retire(p);
     }
     // 全部受保护,任何节点都不应被回收
@@ -430,8 +449,7 @@ TEST_CASE("HazardPointer ActiveThreadCount") {
     atomic<std::size_t> count_in_thread{0};
     std::thread worker([&count_in_thread] {
         auto hp = hazard_pointer_domain<int>::global().acquire(); // 注册线程
-        count_in_thread.store(implements::hazard_pointer_registry::instance().get_active_thread_count(),
-                              memory_order_relaxed);
+        count_in_thread.store(implements::hazard_pointer_registry::instance().get_active_thread_count(), memory_order_relaxed);
     });
     worker.join();
     REQUIRE(count_in_thread.load() >= 1); // 至少包含 worker 自身
@@ -461,8 +479,8 @@ TEST_CASE("HazardPointer DomainIsolation") {
 TEST_CASE("HazardPointer LockFreeStack") {
     using rainy::core::concurrency::atomic;
     using rainy::core::concurrency::memory_order;
-    auto& domain = hazard_pointer_domain<stack_node>::global();
-    atomic<stack_node*> head{nullptr};
+    auto &domain = hazard_pointer_domain<stack_node>::global();
+    atomic<stack_node *> head{nullptr};
     atomic<int> seq{0};
     atomic<int> popped{0};
     constexpr int threads = 8;
@@ -478,8 +496,8 @@ TEST_CASE("HazardPointer LockFreeStack") {
             // push 阶段
             for (int j = 0; j < per_threads; ++j) {
                 const int v = seq.fetch_add(1, memory_order::relaxed);
-                auto* n = new stack_node(v);
-                stack_node* old = head.load(memory_order::relaxed);
+                auto *n = new stack_node(v);
+                stack_node *old = head.load(memory_order::relaxed);
                 do {
                     n->next.store(old, memory_order::relaxed);
                 } while (!head.compare_exchange_weak(old, n, memory_order::acq_rel, memory_order::relaxed));
@@ -488,12 +506,12 @@ TEST_CASE("HazardPointer LockFreeStack") {
             std::vector<int> mine;
             mine.reserve(per_threads);
             while (popped.load(memory_order::relaxed) < total) {
-                stack_node* n = head.load(memory_order::acquire);
+                stack_node *n = head.load(memory_order::acquire);
                 bool ok = false;
                 while (n != nullptr && !ok) {
                     auto hp = domain.acquire();
                     if (hp.try_protect(n, head)) { // 验证 n 仍为栈顶
-                        stack_node* next = n->next.load(memory_order::relaxed);
+                        stack_node *next = n->next.load(memory_order::relaxed);
                         if (head.compare_exchange_strong(n, next, memory_order::acq_rel, memory_order::relaxed)) {
                             domain.retire(n);
                             mine.push_back(n->value); // n 仍受 hp 保护,可安全读取
@@ -511,13 +529,13 @@ TEST_CASE("HazardPointer LockFreeStack") {
             all_values.insert(all_values.end(), mine.begin(), mine.end());
         });
     }
-    for (auto& t : mythreads) {
+    for (auto &t: mythreads) {
         t.join();
     }
 
     REQUIRE(all_values.size() == total);
     std::vector<char> seen(static_cast<std::size_t>(total), 0);
-    for (const int v : all_values) {
+    for (const int v: all_values) {
         REQUIRE(v >= 0);
         REQUIRE(v < total);
         REQUIRE_FALSE(seen[static_cast<std::size_t>(v)]);
