@@ -20,7 +20,7 @@ project(rainy-toolkit-foundation-concurrent-collections)
 
 add_rainy_interface_library(rainy-toolkit-foundation-concurrent-collections ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-target_link_libraries(rainy-toolkit-foundation-concurrent-collections INTERFACE rainy-toolkit-core)
+target_link_libraries(rainy-toolkit-foundation-concurrent-collections INTERFACE rainy-toolkit-core rainy-toolkit-foundation-collections rainy-toolkit-foundation-concurrency)
 
 if (RAINY_ENABLE_TESTING)
     set(RAINY_FOUNDATION_CONCURRENT_COLLECTIONS_TEST_FILES "")
