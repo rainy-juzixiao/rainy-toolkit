@@ -6,6 +6,46 @@
 using rainy::foundation::collections::concurrency::concurrent_unordered_map;
 using rainy::foundation::collections::concurrency::concurrent_unordered_multimap;
 
+TEST_CASE("concurrent unordered maps protect snapshots during replacement", "[concurrent_unordered_map][concurrency]") {
+    concurrent_unordered_map<int, int> unique;
+    unique.emplace(1, 10);
+    auto held = unique.protected_snapshot();
+    rainy::foundation::concurrency::thread writer(rainy::foundation::concurrency::thread::policy::auto_join, [&] {
+        unique.clear();
+        unique.emplace(2, 20);
+        for (int i = 0; i < 150; ++i) {
+            auto latest = unique.protected_snapshot();
+            rainy::core::memory::hazard_pointer_domain<concurrent_unordered_map<int, int>::snapshot_type>::global().reclaim();
+        }
+    });
+    writer.join();
+    REQUIRE(held.size() == 1);
+    REQUIRE(held.begin()->first == 1);
+    REQUIRE(held.begin()->second == 10);
+    REQUIRE(unique.contains(2));
+
+    concurrent_unordered_multimap<int, int> multi;
+    multi.emplace(3, 30);
+    multi.emplace(3, 31);
+    auto old_multi = multi.protected_snapshot();
+    multi.erase(3);
+    auto empty_multi = multi.protected_snapshot();
+    REQUIRE(empty_multi.size() == 0);
+    REQUIRE(old_multi.size() == 2);
+}
+
+TEST_CASE("concurrent unordered map protected snapshot outlives its owner", "[concurrent_unordered_map]") {
+    auto held = [] {
+        concurrent_unordered_map<int, int> values;
+        values.emplace(7, 70);
+        return values.protected_snapshot();
+    }();
+    rainy::core::memory::hazard_pointer_domain<concurrent_unordered_map<int, int>::snapshot_type>::global().reclaim();
+    REQUIRE(held.size() == 1);
+    REQUIRE(held.begin()->first == 7);
+    REQUIRE(held.begin()->second == 70);
+}
+
 TEST_CASE("concurrent unordered map applies conditional updates", "[concurrent_unordered_map]") {
     concurrent_unordered_map<int, int> values;
     REQUIRE(values.put_if_absent(1, 2));

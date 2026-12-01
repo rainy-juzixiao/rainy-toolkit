@@ -138,3 +138,40 @@ TEST_CASE("atomic_grow_array does not publish an append during assignment", "[at
     REQUIRE(values.size() == 1);
     REQUIRE(values.at(0).value == 7);
 }
+
+TEST_CASE("atomic_grow_array protects values across clear and repeated reclamation", "[atomic_grow_array][concurrency]") {
+    atomic_grow_array<int> values;
+    values[0] = 17;
+    auto held = values.guarded_get(0);
+    REQUIRE(held);
+    REQUIRE(*held == 17);
+    values[31] = 31;
+
+    rainy::foundation::concurrency::thread clearer(rainy::foundation::concurrency::thread::policy::auto_join, [&] {
+        values.clear();
+        for (int i = 0; i < 150; ++i) {
+            values.push_back(i);
+            values.clear();
+        }
+    });
+    clearer.join();
+
+    REQUIRE(*held == 17);
+    REQUIRE(values.empty());
+    REQUIRE(values.capacity() == 0);
+    REQUIRE_FALSE(values.guarded_get(0));
+    REQUIRE(values.try_get(0) == nullptr);
+    values.push_back(42);
+    REQUIRE(values.at(0) == 42);
+    REQUIRE(*held == 17);
+}
+
+TEST_CASE("atomic_grow_array guarded value outlives its owner", "[atomic_grow_array]") {
+    auto held = [] {
+        atomic_grow_array<int> values;
+        values.push_back(57);
+        return values.guarded_get(0);
+    }();
+    REQUIRE(held);
+    REQUIRE(*held == 57);
+}

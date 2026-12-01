@@ -3,6 +3,7 @@
 
 #include <rainy/core/collections/vector.hpp>
 #include <rainy/core/diagnostics/exceptions.hpp>
+#include <rainy/foundation/collections/concurrency/implements/hazard_snapshot.hpp>
 #include <rainy/foundation/collections/list.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
 #include <rainy/foundation/concurrency/shared_mutex.hpp>
@@ -26,6 +27,8 @@ namespace rainy::foundation::collections::concurrency {
         using const_iterator = typename container_type::const_iterator;
         using reverse_iterator = typename container_type::reverse_iterator;
         using const_reverse_iterator = typename container_type::const_reverse_iterator;
+        using snapshot_type = core::collections::vector<value_type>;
+        using protected_snapshot_guard = typename implements::hazard_snapshot_cache<snapshot_type>::guard;
 
         /**
          * @brief 持有共享锁的双向只读迭代视图。
@@ -669,6 +672,14 @@ namespace rainy::foundation::collections::concurrency {
             return result;
         }
 
+        /**
+         * @brief 返回可脱离链表锁遍历的受保护快照。
+         * @return 在视图存活期间不会被回收的元素副本
+         */
+        protected_snapshot_guard protected_snapshot() const {
+            return snapshots_.publish(snapshot());
+        }
+
     private:
         static iterator iterator_at(container_type &values, size_type index) {
             auto it = values.begin();
@@ -681,6 +692,7 @@ namespace rainy::foundation::collections::concurrency {
         inline static foundation::concurrency::mutex transfer_mutex_{};
         mutable foundation::concurrency::shared_mutex mutex_;
         container_type values_;
+        implements::hazard_snapshot_cache<snapshot_type> snapshots_;
     };
 
     template <typename Ty>

@@ -5,6 +5,38 @@
 
 using rainy::foundation::collections::concurrency::list;
 
+TEST_CASE("concurrent bidirectional list protects snapshots during replacement", "[concurrent_list][concurrency]") {
+    list<int> values;
+    values.push_back(1);
+    values.push_back(2);
+    auto held = values.protected_snapshot();
+    rainy::foundation::concurrency::thread writer(rainy::foundation::concurrency::thread::policy::auto_join, [&] {
+        values.clear();
+        values.push_back(3);
+        for (int i = 0; i < 150; ++i) {
+            auto latest = values.protected_snapshot();
+            rainy::core::memory::hazard_pointer_domain<list<int>::snapshot_type>::global().reclaim();
+        }
+    });
+    writer.join();
+    REQUIRE(held.size() == 2);
+    auto it = held.begin();
+    REQUIRE(*it++ == 1);
+    REQUIRE(*it == 2);
+    REQUIRE(values.front() == 3);
+}
+
+TEST_CASE("concurrent bidirectional list protected snapshot outlives its owner", "[concurrent_list]") {
+    auto held = [] {
+        list<int> values;
+        values.push_back(81);
+        return values.protected_snapshot();
+    }();
+    rainy::core::memory::hazard_pointer_domain<list<int>::snapshot_type>::global().reclaim();
+    REQUIRE(held.size() == 1);
+    REQUIRE(*held.begin() == 81);
+}
+
 TEST_CASE("concurrent bidirectional list supports both ends", "[concurrent_list]") {
     list<int> values;
     REQUIRE(values.empty());
