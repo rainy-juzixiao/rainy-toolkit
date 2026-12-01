@@ -88,6 +88,7 @@ namespace rainy::foundation::collections::concurrency {
         /**
          * @brief 捕获当前逻辑大小用于遍历。
          * @return 固定结束位置的只读视图
+         * @attention 视图不复制元素值；并发修改元素时仍需调用方同步。
          */
         snapshot_view snapshot() const noexcept {
             return {this, size()};
@@ -134,13 +135,13 @@ namespace rainy::foundation::collections::concurrency {
          * @return 稳定的元素引用
          */
         value_type &operator[](size_type index) {
+            foundation::concurrency::unique_lock publication_lock(publication_mutex_);
             auto *current = head_.load(core::concurrency::memory_order_acquire);
             if (!current || index >= current->capacity) {
                 current = grow(index);
             }
-            size_type observed = size_.load(core::concurrency::memory_order_relaxed);
-            while (observed <= index && !size_.compare_exchange_weak(observed, index + 1, core::concurrency::memory_order_release,
-                                                                     core::concurrency::memory_order_relaxed)) {
+            if (const size_type observed = size_.load(core::concurrency::memory_order_relaxed); observed <= index) {
+                size_.store(index + 1, core::concurrency::memory_order_release);
             }
             while (index < current->start) {
                 current = current->previous;
@@ -152,7 +153,7 @@ namespace rainy::foundation::collections::concurrency {
          * @brief 在末尾追加元素，返回其稳定引用。
          * @param value 新元素
          * @return 新元素引用
-         * @attention 返回前会发布索引；并发读取该元素需要调用方同步。
+         * @attention 元素写入完成后发布索引；并发修改该元素仍需调用方同步。
          */
         reference push_back(const value_type &value) {
             return append(value);
@@ -277,23 +278,20 @@ namespace rainy::foundation::collections::concurrency {
     private:
         template <typename Value>
         reference append(Value &&value) {
-            size_type observed = size_.load(core::concurrency::memory_order_acquire);
-            for (;;) {
-                if (observed >= max_size()) {
-                    core::exceptions::logic::throw_length_error("atomic_grow_array: size exceeded");
-                }
-                reserve(observed + 1);
-                if (size_.compare_exchange_weak(observed, observed + 1, core::concurrency::memory_order_acq_rel,
-                                                core::concurrency::memory_order_acquire)) {
-                    auto *current = head_.load(core::concurrency::memory_order_acquire);
-                    while (observed < current->start) {
-                        current = current->previous;
-                    }
-                    auto &slot = current->values[observed - current->start];
-                    slot = utility::forward<Value>(value);
-                    return slot;
-                }
+            foundation::concurrency::unique_lock publication_lock(publication_mutex_);
+            const size_type index = size_.load(core::concurrency::memory_order_relaxed);
+            if (index >= max_size()) {
+                core::exceptions::logic::throw_length_error("atomic_grow_array: size exceeded");
             }
+            reserve(index + 1);
+            auto *current = head_.load(core::concurrency::memory_order_acquire);
+            while (index < current->start) {
+                current = current->previous;
+            }
+            auto &slot = current->values[index - current->start];
+            slot = utility::forward<Value>(value);
+            size_.store(index + 1, core::concurrency::memory_order_release);
+            return slot;
         }
 
         struct block {
@@ -332,6 +330,7 @@ namespace rainy::foundation::collections::concurrency {
         core::concurrency::atomic<block *> head_{nullptr};
         core::concurrency::atomic<size_type> size_{0};
         foundation::concurrency::mutex growth_mutex_;
+        foundation::concurrency::mutex publication_mutex_;
     };
 }
 
