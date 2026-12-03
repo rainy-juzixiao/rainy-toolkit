@@ -161,6 +161,9 @@ TEST_CASE("http1 parses response framing and rejects conflicting lengths") {
 
     REQUIRE(http1::parse_response_head("HTTP/1.1 200 OK\r\n\r\n", message, length, framing, "GET", error));
     REQUIRE(framing == http1::response_framing::close_delimited);
+    REQUIRE(
+        http1::parse_response_head("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n", message, length, framing, "GET", error));
+    REQUIRE(framing == http1::response_framing::close_delimited);
     REQUIRE(http1::parse_response_head("HTTP/1.1 200 OK\r\n\r\n", message, length, framing, "CONNECT", error));
     REQUIRE(framing == http1::response_framing::tunnel);
 
