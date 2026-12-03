@@ -1,0 +1,53 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+#ifndef RAINY_NETWORKING_HTTP_RESPONSE_HPP
+#define RAINY_NETWORKING_HTTP_RESPONSE_HPP
+#include <rainy/core/text/string_view.hpp>
+#include <rainy/networking/http/message.hpp>
+#include <rainy/networking/http/status.hpp>
+
+namespace rainy::networking::http {
+    class RAINY_TOOLKIT_API response {
+    public:
+        using string_type = core::text::string;
+        using header_type = header_field;
+        using headers_type = header_fields;
+
+        response() = default;
+        explicit response(http_code status, http_version version = http_version::http_1_1) noexcept;
+
+        response &status(http_code value) noexcept;
+        response &version(http_version value) noexcept;
+        response &headers(headers_type value) noexcept;
+        response &body(core::text::string_view value);
+        void clear() noexcept;
+        void swap(response &right) noexcept;
+
+        RAINY_NODISCARD http_code status() const noexcept;
+        RAINY_NODISCARD http_version version() const noexcept;
+        RAINY_NODISCARD const headers_type &headers() const noexcept;
+        RAINY_NODISCARD const string_type &body() const noexcept;
+
+    private:
+        http_code status_{http_code::ok};
+        http_version version_{http_version::http_1_1};
+        headers_type headers_;
+        string_type body_;
+    };
+
+    RAINY_TOOLKIT_API void swap(response &left, response &right) noexcept;
+}
+#endif
