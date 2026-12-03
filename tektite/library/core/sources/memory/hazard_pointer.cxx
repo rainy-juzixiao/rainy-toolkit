@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 #include <iostream>
-#include <rainy/core/memory/hazard_pointer.hpp>
 #include <rainy/core/diagnostics/exceptions.hpp>
+#include <rainy/core/memory/hazard_pointer.hpp>
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-do-while)
 
@@ -54,8 +54,8 @@ namespace rainy::core::memory::implements {
         if (thread_list == nullptr) {
             thread_hazard_list *curr = head_.load(concurrency::memory_order_acquire);
             while (curr) {
-                if (bool expected = false;
-                    curr->active.compare_exchange_strong(expected, true, concurrency::memory_order_acquire, concurrency::memory_order_relaxed)) {
+                if (bool expected = false; curr->active.compare_exchange_strong(expected, true, concurrency::memory_order_acquire,
+                                                                                concurrency::memory_order_relaxed)) {
                     thread_list = curr;
                     thread_count_.fetch_add(1, concurrency::memory_order_relaxed);
                     break;
@@ -67,7 +67,8 @@ namespace rainy::core::memory::implements {
                 thread_hazard_list *old_head = head_.load(concurrency::memory_order_relaxed);
                 do {
                     thread_list->next = old_head;
-                } while (!head_.compare_exchange_weak(old_head, thread_list, concurrency::memory_order_release, concurrency::memory_order_relaxed));
+                } while (!head_.compare_exchange_weak(old_head, thread_list, concurrency::memory_order_release,
+                                                      concurrency::memory_order_relaxed));
                 thread_count_.fetch_add(1, concurrency::memory_order_relaxed);
             }
             // Register thread cleanup
@@ -95,7 +96,7 @@ namespace rainy::core::memory::implements {
         while (curr) {
             if (const bool is_active = curr->active.load(concurrency::memory_order_acquire); is_active) {
                 for (auto &hazard: curr->hazards) {
-                    if (void *ptr = hazard.load(concurrency::memory_order_acquire); ptr != nullptr && ptr != SLOT_OWNED_MARKER) {
+                    if (void *ptr = hazard.load(concurrency::memory_order::seq_cst); ptr != nullptr && ptr != SLOT_OWNED_MARKER) {
                         protected_ptrs.push_back(ptr);
                     }
                 }
@@ -188,7 +189,8 @@ namespace rainy::core::memory {
         for (std::size_t i = 0; i < implements::thread_hazard_list::MAX_HAZARDS_PER_THREAD; ++i) {
             // NOLINTBEGIN
             if (void *expected = nullptr; thread_list->hazards[i].compare_exchange_strong(
-                    expected, const_cast<void *>(SLOT_OWNED_MARKER), concurrency::memory_order_acquire, concurrency::memory_order_relaxed)) {
+                    expected, const_cast<void *>(SLOT_OWNED_MARKER), concurrency::memory_order_acquire,
+                    concurrency::memory_order_relaxed)) {
                 // 寻找一个空槽用于存储hazard_pointer，若当前槽位值不为nullptr，在找到后，我们再将其标记为已占有的hazard_pointer，表示已分配
                 slot_ = &thread_list->hazards[i];
                 slot_index_ = i;
