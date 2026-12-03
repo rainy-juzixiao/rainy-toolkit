@@ -4,6 +4,7 @@
 #include <rainy/core/collections/vector.hpp>
 #include <rainy/core/concurrency/atomic.hpp>
 #include <rainy/core/diagnostics/exceptions.hpp>
+#include <rainy/foundation/collections/concurrency/implements/hazard_snapshot.hpp>
 #include <rainy/foundation/collections/unordered_map.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
 
@@ -35,6 +36,8 @@ namespace rainy::foundation::collections::implements {
         using allocator_type = Allocator;
         using map_type = foundation::collections::implements::unordered_map<Multi, Key, Mapped, Hash, KeyEqual, Allocator>;
         using node_type = typename map_type::node_type;
+        using snapshot_type = core::collections::vector<value_type>;
+        using protected_snapshot_guard = typename hazard_snapshot_cache<snapshot_type>::guard;
 
         /**
          * @brief 在持锁视图内遍历所有分段的只读迭代器。
@@ -703,6 +706,14 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
+         * @brief 返回可脱离分段锁遍历的受保护快照。
+         * @return 在视图存活期间不会被回收的键值对副本
+         */
+        protected_snapshot_guard protected_snapshot() const {
+            return snapshots_.publish(snapshot());
+        }
+
+        /**
          * @brief 依次访问复制得到的键值对。
          * @param fn 接收键值对的函数
          * @attention 分段之间的复制不是全局同一时刻的快照。
@@ -877,6 +888,7 @@ namespace rainy::foundation::collections::implements {
         Hash hasher_{};
         KeyEqual key_equal_{};
         core::concurrency::atomic<size_type> size_{0};
+        hazard_snapshot_cache<snapshot_type> snapshots_;
     };
 
 }
