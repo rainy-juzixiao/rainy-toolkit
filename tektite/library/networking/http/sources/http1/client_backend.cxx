@@ -1,0 +1,185 @@
+#include <rainy/networking/http/implements/http1/pool.hpp>
+
+namespace rainy::networking::http::http1 {
+    namespace {
+        namespace ssl = foundation::io::net::ssl;
+
+        core::memory::nebula_ptr<connection> open_connection(const origin &key, const client_tls_options &options, deadline limit,
+                                                             std::error_code &error) {
+            auto stream = core::memory::make_nebula<connection>();
+            stream->set_deadline(limit);
+            if ((error = stream->connect(key.host, key.port))) {
+                if (error != std::errc::timed_out) {
+                    error = std::make_error_code(std::errc::not_connected);
+                }
+                return {};
+            }
+            if (key.tls) {
+#if RAINY_HAS_OPENSSL
+                try {
+                    ssl::context context(ssl::method::tls_client);
+                    if ((error = configure_tls(context, options)) ||
+                        (error = stream->handshake(context, options.server_name.empty() ? key.host : options.server_name,
+                                                   options.verify_hostname))) {
+                        return {};
+                    }
+                } catch (const std::system_error &) {
+                    error = make_error_code(transport_error::tls_failure);
+                    return {};
+                }
+#else
+                static_cast<void>(options);
+                error = make_error_code(transport_error::tls_failure);
+                return {};
+#endif
+            }
+            return stream;
+        }
+
+        bool keep_alive(const header_fields &headers, http_version version) {
+            return !implements::has_connection_option(headers, "close") &&
+                   (version == http_version::http_1_1 || implements::has_connection_option(headers, "keep-alive"));
+        }
+
+        std::error_code read_error(std::error_code error) {
+            if (error == std::errc::timed_out || error == std::errc::message_size ||
+                error == make_error_code(transport_error::tls_failure)) {
+                return error;
+            }
+            if (error == std::errc::invalid_argument || error == std::errc::protocol_error) {
+                return std::make_error_code(std::errc::protocol_error);
+            }
+            return std::make_error_code(std::errc::not_connected);
+        }
+
+        class client_backend final : public implements::client_backend {
+        public:
+            explicit client_backend(client_options options) : options_(utility::move(options)) {
+            }
+
+            result send(const request &message, deadline limit) override {
+                if (clock::now() >= limit) {
+                    return std::make_error_code(std::errc::timed_out);
+                }
+                const auto &target = message.target();
+                const bool tls = target.scheme() == "https";
+                if ((!tls && target.scheme() != "http") || target.host().empty() || (target.port() && *target.port() == 0)) {
+                    return std::make_error_code(std::errc::invalid_argument);
+                }
+                const origin key{target.host().to_lower_copy(),
+                                 target.port() ? *target.port() : static_cast<std::uint16_t>(tls ? 443 : 80), tls};
+                std::error_code error;
+                const auto wire = encode_request(message, error);
+                if (error) {
+                    return error;
+                }
+
+                const connection_pool::reservation slot(pool_, key, limit, error);
+                if (error) {
+                    return error;
+                }
+                auto stream = pool_.take(key);
+                const bool reused = static_cast<bool>(stream);
+                if (!stream) {
+                    stream = open_connection(key, options_.tls, limit, error);
+                    if (!stream) {
+                        return error;
+                    }
+                }
+                stream->set_deadline(limit);
+                auto written = write_wire(*stream, wire, error);
+                // A failed TLS write can have emitted an incomplete record even if
+                // OpenSSL did not report any accepted application bytes.
+                if (reused && !tls && error && written == 0 && error != std::errc::timed_out) {
+                    stream.reset();
+                    stream = open_connection(key, options_.tls, limit, error);
+                    if (!stream) {
+                        return error;
+                    }
+                    written = write_wire(*stream, wire, error);
+                }
+                if (error || written != wire.size()) {
+                    return read_error(error);
+                }
+
+                response reply;
+                std::size_t length{};
+                response_framing framing{};
+                for (;;) {
+                    const auto head = stream->input.head(*stream, error, 65536);
+                    if (error) {
+                        return read_error(error);
+                    }
+                    if (!parse_response_head({head.data(), head.size()}, reply, length, framing,
+                                             {message.method().data(), message.method().size()}, error)) {
+                        return std::make_error_code(std::errc::protocol_error);
+                    }
+                    if (reply.status() == http_code::switching_protocols || framing == response_framing::tunnel) {
+                        return std::make_error_code(std::errc::operation_not_supported);
+                    }
+                    if (static_cast<unsigned int>(reply.status()) >= 200) {
+                        break;
+                    }
+                }
+
+                const auto limit_size = options_.max_response_body_size;
+                core::text::string body;
+                switch (framing) {
+                    case response_framing::chunked:
+                        body = stream->input.chunked_body(*stream, error, limit_size);
+                        if (!error) {
+                            auto headers = reply.headers();
+                            implements::decoded_chunked_headers(headers, body.size());
+                            reply.headers(utility::move(headers));
+                        }
+                        break;
+                    case response_framing::content_length:
+                        if (length > limit_size) {
+                            return std::make_error_code(std::errc::message_size);
+                        }
+                        body = stream->input.body(*stream, length, error);
+                        break;
+                    case response_framing::close_delimited:
+                        body = stream->input.until_eof(*stream, error, limit_size);
+                        break;
+                    default:
+                        break;
+                }
+                if (error) {
+                    return read_error(error);
+                }
+                if (clock::now() >= limit) {
+                    return std::make_error_code(std::errc::timed_out);
+                }
+
+                reply.body({body.data(), body.size()});
+                version_.store(reply.version());
+                if (framing != response_framing::close_delimited && keep_alive(message.headers(), message.version()) &&
+                    keep_alive(reply.headers(), reply.version())) {
+                    pool_.put(key, utility::move(stream));
+                }
+                return reply;
+            }
+
+            void close_idle() noexcept override {
+                pool_.clear();
+            }
+
+            http_version negotiated_version() const noexcept override {
+                return version_.load();
+            }
+
+        private:
+            const client_options options_;
+            connection_pool pool_;
+            core::concurrency::atomic<http_version> version_{http_version::http_1_1};
+        };
+    }
+
+    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options) {
+        if (options.protocol == protocol_policy::automatic || options.protocol == protocol_policy::http_1_1_only) {
+            return core::memory::make_nebula<client_backend>(utility::move(options));
+        }
+        return {};
+    }
+}

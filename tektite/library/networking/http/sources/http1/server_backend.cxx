@@ -1,0 +1,401 @@
+#include <rainy/networking/http/implements/http1/connection.hpp>
+
+#include <rainy/core/algorithm/basic_algorithm.hpp>
+#include <rainy/core/memory/shared_ptr.hpp>
+#include <rainy/foundation/concurrency/condition_variable.hpp>
+#include <rainy/foundation/concurrency/thread.hpp>
+
+namespace rainy::networking::http::http1 {
+    namespace {
+        namespace concurrency = foundation::concurrency;
+        namespace ssl = foundation::io::net::ssl;
+
+        core::text::string_view view(const core::text::string &text) noexcept {
+            return {text.data(), text.size()};
+        }
+
+        void reject(connection &stream, http_code status, http_version version) {
+            std::error_code error;
+            response reply{status, version};
+            reply.header("Connection", "close");
+            const auto wire = encode_response(reply, error);
+            if (!error) {
+                write_wire(stream, wire, error);
+            }
+        }
+
+        response prepare_reply(response reply, http_version version, bool close) {
+            if (static_cast<unsigned int>(reply.status()) < 200 || static_cast<unsigned int>(reply.status()) > 599) {
+                reply = response{http_code::internal_server_error};
+            }
+            if (reply.status() == http_code::no_content || reply.status() == http_code::not_modified ||
+                reply.status() == http_code::reset_content) {
+                reply.body({});
+            }
+
+            header_fields fields;
+            for (const auto &field: reply.headers()) {
+                const auto name = field.name.to_lower_copy();
+                if (name != "content-length" && name != "transfer-encoding" && name != "connection" && name != "keep-alive" &&
+                    name != "proxy-connection" && name != "upgrade" && name != "trailer" && name != "te" &&
+                    !implements::has_connection_option(reply.headers(), view(name))) {
+                    fields.push_back(field);
+                }
+            }
+            if (close) {
+                fields.push_back({"Connection", "close"});
+            } else if (version == http_version::http_1_0) {
+                fields.push_back({"Connection", "keep-alive"});
+            }
+            return reply.version(version).headers(utility::move(fields));
+        }
+
+        constexpr std::size_t worker_count = 8;
+        constexpr std::size_t queue_limit = 64;
+        constexpr std::size_t idle_limit = 128;
+        constexpr auto accept_interval = std::chrono::milliseconds(20);
+
+        struct idle_connection {
+            core::memory::nebula_ptr<connection> stream;
+            deadline expires;
+        };
+
+        struct server_run {
+            server_run(server_options configuration, core::memory::shared_ptr<ssl::context> tls_context,
+                       implements::request_dispatch dispatcher) :
+                options(utility::move(configuration)), tls(utility::move(tls_context)), dispatch(utility::move(dispatcher)) {
+                active.reserve(worker_count);
+            }
+
+            void stop() {
+                {
+                    concurrency::unique_lock lock(mutex);
+                    if (!stopping.exchange(true)) {
+                        shutdown_limit = after(options.shutdown_timeout);
+                        queue.clear();
+                        idle.clear();
+                    }
+                }
+                ready.notify_all();
+            }
+
+            bool handle(connection &stream) {
+                stream.set_cancel_flag(force);
+                stream.set_deadline(after(options.request_timeout));
+                if (tls && !stream.encrypted() && stream.handshake(*tls)) {
+                    return false;
+                }
+                if (stopping.load()) {
+                    return false;
+                }
+                // The request timeout starts on the first newly received bytes.
+                stream.set_request_deadline(after(options.idle_timeout), options.request_timeout, stopping);
+                std::error_code error;
+                const auto head = stream.input.head(stream, error, options.max_request_header_size);
+                stream.finish_waiting_for_request();
+                if (error) {
+                    if (error == std::errc::message_size) {
+                        reject(stream, http_code::request_header_fields_too_large, http_version::http_1_1);
+                    } else if (error == std::errc::protocol_error) {
+                        reject(stream, http_code::bad_request, http_version::http_1_1);
+                    }
+                    return false;
+                }
+                request message;
+                std::size_t length{};
+                bool chunked{};
+                if (!parse_request_head(view(head), message, length, chunked, error)) {
+                    reject(stream, error == std::errc::protocol_not_supported ? http_code::not_implemented : http_code::bad_request,
+                           http_version::http_1_1);
+                    return false;
+                }
+                const auto version = message.version();
+                if (message.method() == "CONNECT") {
+                    reject(stream, http_code::method_not_allowed, version);
+                    return false;
+                }
+                if (length > options.max_request_body_size) {
+                    reject(stream, http_code::payload_too_large, version);
+                    return false;
+                }
+                const auto expect = message.header("Expect");
+                if (!expect.empty()) {
+                    if (version != http_version::http_1_1 || !implements::ascii_iequals(expect, "100-continue")) {
+                        reject(stream, http_code::expectation_failed, version);
+                        return false;
+                    }
+                    if (chunked || length != 0) {
+                        const core::text::string interim = "HTTP/1.1 100 Continue\r\n\r\n";
+                        if (write_wire(stream, interim, error) != interim.size() || error) {
+                            return false;
+                        }
+                    }
+                }
+                const auto body = chunked ? stream.input.chunked_body(stream, error, options.max_request_body_size)
+                                          : stream.input.body(stream, length, error);
+                if (error) {
+                    if (error != std::errc::timed_out && error != std::errc::operation_canceled) {
+                        reject(stream, error == std::errc::message_size ? http_code::payload_too_large : http_code::bad_request,
+                               version);
+                    }
+                    return false;
+                }
+
+                message.body(view(body));
+                if (chunked) {
+                    auto fields = message.headers();
+                    implements::decoded_chunked_headers(fields, body.size());
+                    message.headers(utility::move(fields));
+                }
+                if (message.target().form() != request_target_form::absolute) {
+                    auto target = message.target();
+                    target.scheme(stream.encrypted() ? "https" : "http");
+                    message.target(utility::move(target));
+                }
+                response reply;
+                try {
+                    reply = dispatch(message);
+                } catch (...) {
+                    reply = response{http_code::internal_server_error};
+                }
+                const bool close =
+                    stopping.load() || stream.input.buffered() || implements::has_connection_option(message.headers(), "close") ||
+                    (version == http_version::http_1_0 && !implements::has_connection_option(message.headers(), "keep-alive"));
+                reply = prepare_reply(utility::move(reply), version, close);
+                const auto wire = encode_response(reply, view(message.method()), error);
+                if (error) {
+                    reject(stream, http_code::internal_server_error, version);
+                    return false;
+                }
+                if (write_wire(stream, wire, error) != wire.size() || error || close) {
+                    return false;
+                }
+                return true;
+            }
+
+            void park(core::memory::nebula_ptr<connection> stream) {
+                concurrency::unique_lock lock(mutex);
+                if (!stopping.load() && idle.size() < idle_limit) {
+                    idle.push_back({utility::move(stream), after(options.idle_timeout)});
+                }
+            }
+
+            void schedule_ready() {
+                concurrency::unique_lock lock(mutex);
+                auto position = idle.begin();
+                const auto now = clock::now();
+                while (position != idle.end()) {
+                    if (position->expires <= now) {
+                        position = idle.erase(position);
+                    } else if (queue.size() < queue_limit && position->stream->readable()) {
+                        queue.push_back(utility::move(position->stream));
+                        position = idle.erase(position);
+                        ready.notify_one();
+                    } else {
+                        ++position;
+                    }
+                }
+            }
+
+            void work() {
+                for (;;) {
+                    core::memory::nebula_ptr<connection> stream;
+                    {
+                        concurrency::unique_lock lock(mutex);
+                        ready.wait(lock, [&] { return stopping.load() || !queue.empty(); });
+                        if (stopping.load()) {
+                            break;
+                        }
+                        stream = utility::move(queue.front());
+                        queue.erase(queue.begin());
+                        active.push_back(stream.get());
+                    }
+                    bool keep = false;
+                    try {
+                        keep = handle(*stream);
+                    } catch (...) {
+                        // A connection or handler failure must not end the accept loop.
+                    }
+                    {
+                        concurrency::unique_lock lock(mutex);
+                        const auto it = core::algorithm::find(active.begin(), active.end(), stream.get());
+                        active.erase(it);
+                    }
+                    if (keep) {
+                        try {
+                            park(utility::move(stream));
+                        } catch (...) {
+                            // A connection that cannot be queued is closed by its owner.
+                        }
+                    }
+                }
+                {
+                    concurrency::unique_lock lock(mutex);
+                    --workers;
+                }
+                ready.notify_all();
+            }
+
+            const server_options options;
+            const core::memory::shared_ptr<ssl::context> tls;
+            implements::request_dispatch dispatch;
+            concurrency::mutex mutex;
+            concurrency::condition_variable ready;
+            core::collections::vector<core::memory::nebula_ptr<connection>> queue;
+            core::collections::vector<idle_connection> idle;
+            core::collections::vector<connection *> active;
+            core::concurrency::atomic<bool> stopping{false};
+            core::concurrency::atomic<bool> force{false};
+            deadline shutdown_limit{deadline::max()};
+            std::size_t workers{0};
+        };
+
+        class server_backend final : public implements::server_backend {
+        public:
+            server_backend(server_options options, core::memory::shared_ptr<ssl::context> tls) :
+                options_(utility::move(options)), tls_(utility::move(tls)) {
+            }
+
+            std::error_code bind(const address &requested) override {
+                concurrency::unique_lock lock(mutex_);
+                if (listener_.is_open() || run_) {
+                    return std::make_error_code(std::errc::address_in_use);
+                }
+                return listener_.bind(requested, bound_);
+            }
+
+            address local_address() const noexcept override {
+                concurrency::unique_lock lock(mutex_);
+                return bound_;
+            }
+
+            std::error_code serve(implements::request_dispatch dispatch) override {
+                core::memory::shared_ptr<server_run> run;
+                {
+                    concurrency::unique_lock lock(mutex_);
+                    if (run_) {
+                        return std::make_error_code(std::errc::operation_in_progress);
+                    }
+                    if (!listener_.is_open()) {
+                        return std::make_error_code(std::errc::not_connected);
+                    }
+                    run = core::memory::make_shared<server_run>(options_, tls_, utility::move(dispatch));
+                    run_ = run;
+                }
+
+                core::collections::vector<concurrency::thread> threads;
+                std::error_code error;
+                try {
+                    threads.reserve(worker_count);
+                    for (std::size_t i = 0; i < worker_count; ++i) {
+                        concurrency::unique_lock lock(run->mutex);
+                        if (run->stopping.load()) {
+                            break;
+                        }
+                        threads.emplace_back([run] { run->work(); });
+                        ++run->workers;
+                    }
+                    while (!run->stopping.load()) {
+                        run->schedule_ready();
+                        auto stream = listener_.accept(run->stopping, after(accept_interval), error);
+                        if (error == std::errc::timed_out) {
+                            error.clear();
+                            continue;
+                        }
+                        if (error) {
+                            break;
+                        }
+                        run->park(utility::move(stream));
+                    }
+                } catch (const std::system_error &failure) {
+                    error = failure.code();
+                } catch (...) {
+                    error = std::make_error_code(std::errc::not_enough_memory);
+                }
+                run->stop();
+                {
+                    concurrency::unique_lock lock(mutex_);
+                    listener_.close();
+                    bound_ = {};
+                }
+
+                concurrency::unique_lock lock(run->mutex);
+                const auto all_finished = [&] { return run->workers == 0; };
+                bool finished = true;
+                if (run->shutdown_limit == deadline::max()) {
+                    run->ready.wait(lock, all_finished);
+                } else {
+                    finished = run->ready.wait_until(lock, run->shutdown_limit, all_finished);
+                }
+                if (!finished) {
+                    // A synchronous user handler may still be executing. It owns the run
+                    // through its worker, so it can finish without accessing the backend.
+                    run->force.store(true);
+                    for (const auto *stream: run->active) {
+                        stream->interrupt();
+                    }
+                }
+                lock.unlock();
+                for (auto &thread: threads) {
+                    if (finished) {
+                        thread.join();
+                    } else {
+                        thread.detach();
+                    }
+                }
+                {
+                    concurrency::unique_lock state_lock(mutex_);
+                    run_.reset();
+                }
+                if (error == std::errc::operation_canceled) {
+                    error.clear();
+                }
+                return error;
+            }
+
+            void stop() noexcept override {
+                concurrency::unique_lock lock(mutex_);
+                if (run_) {
+                    run_->stop();
+                } else {
+                    listener_.close();
+                    bound_ = {};
+                }
+            }
+
+        private:
+            const server_options options_;
+            const core::memory::shared_ptr<ssl::context> tls_;
+            mutable concurrency::mutex mutex_;
+            listener listener_;
+            address bound_;
+            core::memory::shared_ptr<server_run> run_;
+        };
+    }
+
+    core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error) {
+        error.clear();
+        if (options.protocol != protocol_policy::automatic && options.protocol != protocol_policy::http_1_1_only) {
+            error = std::make_error_code(std::errc::protocol_not_supported);
+            return {};
+        }
+        core::memory::shared_ptr<ssl::context> tls;
+        if (options.tls) {
+#if RAINY_HAS_OPENSSL
+            try {
+                tls = core::memory::make_shared<ssl::context>(ssl::method::tls_server);
+                if ((error = configure_tls(*tls, *options.tls))) {
+                    return {};
+                }
+            } catch (const std::system_error &) {
+                error = make_error_code(transport_error::tls_failure);
+                return {};
+            }
+#else
+            error = make_error_code(transport_error::tls_failure);
+            return {};
+#endif
+        }
+        return core::memory::make_nebula<server_backend>(utility::move(options), utility::move(tls));
+    }
+}

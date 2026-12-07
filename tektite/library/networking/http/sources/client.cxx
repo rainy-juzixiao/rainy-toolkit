@@ -1,10 +1,11 @@
 #include <rainy/networking/http/client.hpp>
-#include <rainy/networking/http/implements/backend.hpp>
+#include <rainy/networking/http/implements/http1/connection.hpp>
 
 namespace rainy::networking::http {
     struct client::state {
         client_options options;
-        core::text::string base_url;
+        request_target base;
+        std::error_code base_error;
         core::memory::nebula_ptr<implements::client_backend> backend;
     };
 
@@ -14,8 +15,15 @@ namespace rainy::networking::http {
     client::client(client_options options) : client({}, utility::move(options)) {
     }
 
-    client::client(core::text::string_view base_url, client_options options) :
-        state_(new state{utility::move(options), core::text::string(base_url), {}}) {
+    client::client(core::text::string_view base_url, client_options options) : state_(core::memory::make_nebula<state>()) {
+        if (!base_url.empty()) {
+            state_->base = parse_url(base_url, state_->base_error);
+            if (!state_->base_error && state_->base.host().empty()) {
+                state_->base_error = std::make_error_code(std::errc::invalid_argument);
+            }
+        }
+        state_->backend = http1::make_client_backend(options);
+        state_->options = utility::move(options);
     }
 
     client::~client() = default;
@@ -27,6 +35,13 @@ namespace rainy::networking::http {
                              core::text::string_view body = {}, core::text::string_view content_type = {}) {
             auto fields = headers;
             if (!content_type.empty()) {
+                for (auto field = fields.begin(); field != fields.end();) {
+                    if (field->name.to_lower_copy() == "content-type") {
+                        field = fields.erase(field);
+                    } else {
+                        ++field;
+                    }
+                }
                 fields.push_back({"Content-Type", core::text::string(content_type)});
             }
             request message(method, utility::move(target));
@@ -34,12 +49,102 @@ namespace rainy::networking::http {
             return message;
         }
 
+        core::text::string_view view(const core::text::string &text) noexcept {
+            return {text.data(), text.size()};
+        }
+
+        core::text::string normalize_path(core::text::string_view path) {
+            core::collections::vector<core::text::string_view> segments;
+            path = path.substr(1);
+            for (;;) {
+                const auto slash = path.find('/');
+                const auto segment = path.substr(0, slash);
+                if (segment == "..") {
+                    if (!segments.empty()) {
+                        segments.pop_back();
+                    }
+                } else if (segment != ".") {
+                    segments.push_back(segment);
+                }
+                if (slash == core::text::string_view::npos) {
+                    if (segment == ".." || segment == ".") {
+                        segments.push_back({});
+                    }
+                    break;
+                }
+                path = path.substr(slash + 1);
+            }
+            core::text::string normalized;
+            for (const auto segment: segments) {
+                normalized += '/';
+                if (!segment.empty()) {
+                    normalized.append(segment.data(), segment.size());
+                }
+            }
+            return normalized.empty() ? core::text::string{"/"} : normalized;
+        }
+
+        request_target resolve_reference(core::text::string_view location, const request_target &base, std::error_code &error) {
+            using core::text::string_view;
+            location = location.substr(0, location.find('#'));
+            const auto separator = location.find_first_of("/?:");
+            if (separator != string_view::npos && location[separator] == ':') {
+                return parse_url(location, error);
+            }
+            if (base.host().empty()) {
+                return parse_url(location, error);
+            }
+            if (location.substr(0, 2) == "//") {
+                auto absolute = base.scheme();
+                absolute += ':';
+                absolute.append(location.data(), location.size());
+                return parse_url(view(absolute), error);
+            }
+            if (location.empty()) {
+                error.clear();
+                return base;
+            }
+            core::text::string reference;
+            if (location.front() != '/') {
+                auto path = view(base.path());
+                if (path.empty()) {
+                    path = "/";
+                }
+                reference = core::text::string(location.front() == '?' ? path : path.substr(0, path.rfind('/') + 1));
+            }
+            reference.append(location.data(), location.size());
+            auto target = parse_url(view(reference), error);
+            if (!error) {
+                const auto normalized = normalize_path(view(target.path()));
+                target.path(view(normalized)).scheme(view(base.scheme())).host(view(base.host())).port(base.port());
+            }
+            return target;
+        }
+
+        bool same_origin(const request_target &left, const request_target &right) {
+            const auto port = [](const request_target &target) {
+                return target.port() ? *target.port() : static_cast<unsigned short>(target.scheme() == "https" ? 443 : 80);
+            };
+            return left.scheme() == right.scheme() && port(left) == port(right) &&
+                   left.host().to_lower_copy() == right.host().to_lower_copy();
+        }
+
+        bool redirect_with_get(http_code status, const core::text::string &method) {
+            return (status == http_code::see_other && method != "HEAD") ||
+                   ((status == http_code::moved_permanently || status == http_code::found) && method == "POST");
+        }
+
+        bool is_redirect(http_code status) {
+            return status == http_code::moved_permanently || status == http_code::found || status == http_code::see_other ||
+                   status == http_code::temporary_redirect || status == http_code::permanent_redirect;
+        }
+
         result send_url(client &agent, core::text::string_view method, core::text::string_view url, const header_fields &headers,
                         core::text::string_view body = {}, core::text::string_view content_type = {}) {
-            std::error_code error;
-            auto target = parse_url(url, error);
-            if (error) {
-                return error;
+            request_target target;
+            target.path(url);
+            if (method == "OPTIONS" && url == "*") {
+                target.form(request_target_form::asterisk);
             }
             return agent.send(make_request(method, utility::move(target), headers, body, content_type));
         }
@@ -80,7 +185,89 @@ namespace rainy::networking::http {
         if (!state_ || !state_->backend) {
             return std::make_error_code(std::errc::protocol_not_supported);
         }
-        return state_->backend->send(message, std::chrono::steady_clock::now() + state_->options.timeout);
+        const auto limit = http1::after(state_->options.timeout);
+        if (message.version() != http_version::http_1_0 && message.version() != http_version::http_1_1) {
+            return std::make_error_code(std::errc::protocol_not_supported);
+        }
+
+        request outgoing = message;
+        auto target = message.target();
+        std::error_code error;
+        if (target.host().empty()) {
+            if (!target.scheme().empty() || target.port() || target.form() == request_target_form::absolute ||
+                target.form() == request_target_form::authority) {
+                return std::make_error_code(std::errc::invalid_argument);
+            }
+            if (state_->base_error && view(target.path()).find(':') == core::text::string_view::npos) {
+                return state_->base_error;
+            }
+            if (!target.query().empty()) {
+                auto path = target.path();
+                path += '?';
+                path += target.query();
+                target = resolve_reference(view(path), state_->base, error);
+            } else if (target.form() == request_target_form::asterisk && !state_->base.host().empty()) {
+                target.scheme(view(state_->base.scheme())).host(view(state_->base.host())).port(state_->base.port());
+            } else {
+                target = resolve_reference(view(target.path()), state_->base, error);
+            }
+            if (error || target.host().empty()) {
+                return error ? error : std::make_error_code(std::errc::invalid_argument);
+            }
+        }
+        for (std::size_t redirects = 0;; ++redirects) {
+            const auto scheme = target.scheme().empty() ? core::text::string{"http"} : target.scheme().to_lower_copy();
+            target.scheme(view(scheme));
+            if (target.form() == request_target_form::absolute) {
+                target.form(request_target_form::origin);
+            }
+            if (target.form() == request_target_form::origin && target.path().empty()) {
+                target.path("/");
+            }
+            outgoing.target(target);
+            auto reply = state_->backend->send(outgoing, limit);
+            const auto policy = state_->options.redirects;
+            if (!reply || policy == redirect_policy::never || !is_redirect(reply->status())) {
+                return reply;
+            }
+            core::text::string_view location;
+            for (const auto &field: reply->headers()) {
+                if (field.name.to_lower_copy() == "location") {
+                    location = view(field.value);
+                    break;
+                }
+            }
+            if (location.empty()) {
+                return reply;
+            }
+            auto destination = resolve_reference(location, target, error);
+            if (error) {
+                return error;
+            }
+            const bool same = same_origin(target, destination);
+            if (!same && policy == redirect_policy::same_origin) {
+                return reply;
+            }
+            if (redirects >= state_->options.max_redirects) {
+                return std::make_error_code(std::errc::too_many_symbolic_link_levels);
+            }
+            const bool use_get = redirect_with_get(reply->status(), outgoing.method());
+            header_fields headers;
+            for (const auto &field: outgoing.headers()) {
+                const auto name = field.name.to_lower_copy();
+                if (name == "host" || (!same && (name == "authorization" || name == "proxy-authorization" || name == "cookie")) ||
+                    (use_get &&
+                     (name == "content-length" || name == "content-type" || name == "transfer-encoding" || name == "expect"))) {
+                    continue;
+                }
+                headers.push_back(field);
+            }
+            if (use_get) {
+                outgoing.method("GET").body({});
+            }
+            outgoing.headers(utility::move(headers));
+            target = utility::move(destination);
+        }
     }
 
     void client::close_idle_connections() noexcept {
