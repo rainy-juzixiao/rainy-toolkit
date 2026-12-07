@@ -32,6 +32,10 @@ namespace rainy::networking::http {
         response &status(http_code value) noexcept;
         response &version(http_version value) noexcept;
         response &headers(headers_type value) noexcept;
+        /** @brief Adds a response header. Repeated names are allowed.
+         *  @brief 添加响应头字段，允许重复字段名。
+         */
+        response &header(core::text::string_view name, core::text::string_view value);
         response &body(core::text::string_view value);
         void clear() noexcept;
         void swap(response &right) noexcept;

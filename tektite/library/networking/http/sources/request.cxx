@@ -1,22 +1,16 @@
 #include <rainy/core/type_traits.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/request.hpp>
-#include <rainy/networking/http/request.hpp>
-
-namespace rainy::networking::http::implements {
-    core::text::string make_string(core::text::string_view value) {
-        return {value.data() == nullptr ? "" : value.data(), value.size()};
-    }
-}
 
 namespace rainy::networking::http {
     request_target &request_target::scheme(core::text::string_view value) {
-        auto replacement = implements::make_string(value);
+        string_type replacement{value};
         scheme_.swap(replacement);
         return *this;
     }
 
     request_target &request_target::host(core::text::string_view value) {
-        auto replacement = implements::make_string(value);
+        string_type replacement{value};
         host_.swap(replacement);
         return *this;
     }
@@ -27,13 +21,13 @@ namespace rainy::networking::http {
     }
 
     request_target &request_target::path(core::text::string_view value) {
-        auto replacement = implements::make_string(value);
+        string_type replacement{value};
         path_.swap(replacement);
         return *this;
     }
 
     request_target &request_target::query(core::text::string_view value) {
-        auto replacement = implements::make_string(value);
+        string_type replacement{value};
         query_.swap(replacement);
         return *this;
     }
@@ -88,11 +82,11 @@ namespace rainy::networking::http {
     }
 
     request::request(core::text::string_view method, target_type target, http_version version) :
-        method_{implements::make_string(method)}, target_{utility::move(target)}, version_{version} {
+        method_{method}, target_{utility::move(target)}, version_{version} {
     }
 
     request &request::method(core::text::string_view value) {
-        auto replacement = implements::make_string(value);
+        string_type replacement{value};
         method_.swap(replacement);
         return *this;
     }
@@ -113,12 +107,13 @@ namespace rainy::networking::http {
     }
 
     request &request::body(core::text::string_view value) {
-        auto replacement = implements::make_string(value);
+        string_type replacement{value};
         body_.swap(replacement);
         return *this;
     }
 
     void request::clear() noexcept {
+        path_params_.clear();
         method_.clear();
         target_.clear();
         version_ = http_version::http_1_1;
@@ -127,6 +122,7 @@ namespace rainy::networking::http {
     }
 
     void request::swap(request &right) noexcept {
+        path_params_.swap(right.path_params_);
         method_.swap(right.method_);
         target_.swap(right.target_);
         auto saved_version = version_;
@@ -154,6 +150,24 @@ namespace rainy::networking::http {
 
     const request::string_type &request::body() const noexcept {
         return body_;
+    }
+
+    core::text::string_view request::header(core::text::string_view name) const noexcept {
+        for (const auto &field: headers_) {
+            if (implements::ascii_iequals(field.name, name)) {
+                return {field.value.data(), field.value.size()};
+            }
+        }
+        return {};
+    }
+
+    core::text::string_view request::path_param(core::text::string_view name) const noexcept {
+        for (const auto &param: path_params_) {
+            if (core::text::string_view{param.name.data(), param.name.size()} == name) {
+                return {param.value.data(), param.value.size()};
+            }
+        }
+        return {};
     }
 
     void swap(request_target &left, request_target &right) noexcept {

@@ -16,6 +16,7 @@
 #include <rainy/foundation/io/network/implements/ssl_impl.hpp>
 
 #if RAINY_HAS_OPENSSL
+#include <rainy/foundation/io/network/implements/alpn_protocols.hpp>
 
 #include <cstring>
 #include <iostream>
@@ -214,16 +215,27 @@ namespace rainy::foundation::io::net::implements {
         }
 
         std::error_code set_alpn_protos(const core::collections::vector<text::string> &protos) noexcept override {
-            alpn_protos_ = protos;
-            if (ssl_ctx_ && !protos.empty()) {
-                core::collections::vector<unsigned char> alpn_data;
-                for (const auto &proto : protos) {
-                    alpn_data.push_back(static_cast<unsigned char>(proto.size()));
-                    alpn_data.insert(alpn_data.end(), proto.begin(), proto.end());
+            if (!ssl_ctx_) {
+                return std::make_error_code(std::errc::invalid_argument);
+            }
+            const bool server = is_server();
+            const auto error = alpn_.configure(protos, [&](const alpn_protocols::wire_list &wire) -> std::error_code {
+                if (!server && SSL_CTX_set_alpn_protos(ssl_ctx_, wire.empty() ? nullptr : wire.data(),
+                                                       static_cast<unsigned int>(wire.size())) != 0) {
+                    return std::make_error_code(std::errc::not_enough_memory);
                 }
-                if (SSL_CTX_set_alpn_protos(ssl_ctx_, alpn_data.data(), static_cast<unsigned int>(alpn_data.size())) != 0) {
-                    return openssl_ec(-1);
-                }
+                return {};
+            });
+            if (!error && server) {
+                SSL_CTX_set_alpn_select_cb(ssl_ctx_, alpn_.wire().empty() ? nullptr : select_alpn_protocol, &alpn_);
+            }
+            return error;
+        }
+
+        std::error_code apply_client_alpn(SSL *session) const noexcept {
+            const auto &wire = alpn_.wire();
+            if (SSL_set_alpn_protos(session, wire.empty() ? nullptr : wire.data(), static_cast<unsigned int>(wire.size())) != 0) {
+                return std::make_error_code(std::errc::not_enough_memory);
             }
             return {};
         }
@@ -353,7 +365,7 @@ namespace rainy::foundation::io::net::implements {
         }
 
         RAINY_NODISCARD const core::collections::vector<text::string> &alpn_protos() const noexcept override {
-            return alpn_protos_;
+            return alpn_.protocols();
         }
 
         std::error_code add_verify_path(const char *path) noexcept override {
@@ -509,7 +521,19 @@ namespace rainy::foundation::io::net::implements {
         text::string cert_file_;
         text::string key_file_;
         text::string key_password_;
-        core::collections::vector<text::string> alpn_protos_;
+        static int select_alpn_protocol(SSL *, const unsigned char **out, unsigned char *out_length,
+                                        const unsigned char *peer, unsigned int peer_length, void *argument) noexcept {
+            const auto &wire = static_cast<const alpn_protocols *>(argument)->wire();
+            unsigned char *selected = nullptr;
+            if (SSL_select_next_proto(&selected, out_length, wire.data(), static_cast<unsigned int>(wire.size()), peer, peer_length) !=
+                OPENSSL_NPN_NEGOTIATED) {
+                return SSL_TLSEXT_ERR_NOACK;
+            }
+            *out = selected;
+            return SSL_TLSEXT_ERR_OK;
+        }
+
+        alpn_protocols alpn_;
         core::collections::vector<text::string> verify_paths_;
     };
 
@@ -1189,13 +1213,10 @@ namespace rainy::foundation::io::net::implements {
             SSL_set_verify(ssl_, mode, nullptr);
             SSL_set_verify_depth(ssl_, ctx->verify_depth());
 
-            if (const auto &protos = ctx->alpn_protos(); !protos.empty()) {
-                core::collections::vector<unsigned char> alpn_data;
-                for (const auto &p : protos) {
-                    alpn_data.push_back(static_cast<unsigned char>(p.size()));
-                    alpn_data.insert(alpn_data.end(), p.begin(), p.end());
+            if (!is_server_) {
+                if (const auto error = ctx->apply_client_alpn(ssl_)) {
+                    return error;
                 }
-                SSL_set_alpn_protos(ssl_, alpn_data.data(), static_cast<unsigned int>(alpn_data.size()));
             }
 
             if (!is_server_ && !server_name_.empty()) {
@@ -1215,7 +1236,7 @@ namespace rainy::foundation::io::net::implements {
             }
             
             char buf[512];
-            const X509_NAME *name = subject ? X509_get_subject_name(cert) : X509_get_issuer_name(cert);
+            const auto *name = subject ? X509_get_subject_name(cert) : X509_get_issuer_name(cert);
             X509_NAME_oneline(name, buf, sizeof(buf));
             X509_free(cert);
             return {buf};

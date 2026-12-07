@@ -1,6 +1,6 @@
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/text/charconv.hpp>
-#include <rainy/networking/http/http1/core.hpp>
+#include <rainy/networking/http/implements/http1/core.hpp>
 
 namespace rainy::networking::http::implements {
     core::text::string decimal_string(const std::size_t value) {
@@ -67,12 +67,6 @@ namespace rainy::networking::http::implements {
         });
     }
 
-    bool is_target_text(core::text::string_view value) noexcept {
-        return core::algorithm::all_of(value.begin(), value.end(), [](const auto ch) {
-            const auto octet = static_cast<unsigned char>(ch);
-            return octet > 0x20 && octet < 0x7f && ch != '#';
-        });
-    }
 }
 
 namespace rainy::networking::http::http1 {

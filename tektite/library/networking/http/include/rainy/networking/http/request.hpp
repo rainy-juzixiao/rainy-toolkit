@@ -19,10 +19,6 @@
 #include <rainy/core/text/string_view.hpp>
 #include <rainy/networking/http/message.hpp>
 
-namespace rainy::networking::http::implements {
-    core::text::string make_string(core::text::string_view value);
-}
-
 namespace rainy::networking::http {
     enum class request_target_form {
         origin,
@@ -86,7 +82,20 @@ namespace rainy::networking::http {
         RAINY_NODISCARD const headers_type &headers() const noexcept;
         RAINY_NODISCARD const string_type &body() const noexcept;
 
+        /** @brief Returns the first matching header, ignoring ASCII case, or an empty view.
+         *  @brief 按 ASCII 大小写不敏感查找首个匹配的头字段，缺失时返回空视图。
+         */
+        RAINY_NODISCARD core::text::string_view header(core::text::string_view name) const noexcept;
+
+        /** @brief Returns a named path parameter or an empty view.
+         *  @brief 返回指定的路径参数，缺失时返回空视图。
+         */
+        RAINY_NODISCARD core::text::string_view path_param(core::text::string_view name) const noexcept;
+
     private:
+        friend class server;
+
+        headers_type path_params_;
         string_type method_;
         target_type target_;
         http_version version_{http_version::http_1_1};

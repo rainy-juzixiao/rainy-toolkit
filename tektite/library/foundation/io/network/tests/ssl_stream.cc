@@ -136,10 +136,11 @@ static void setup_client_context(rssl::context &ctx) {
 }
 
 static std::pair<std::future<std::error_code>, std::thread> start_echo_server_thread(std::promise<void> &ready,
-                                                                                     std::promise<int> &port_promise) {
+                                                                                     std::promise<int> &port_promise,
+                                                                                     bool test_alpn = false) {
     auto promise = std::make_shared<std::promise<std::error_code>>();
     auto fut = promise->get_future();
-    std::thread t([&ready, &port_promise, promise = utility::move(promise)]() mutable {
+    std::thread t([&ready, &port_promise, test_alpn, promise = utility::move(promise)]() mutable {
         std::error_code ec;
         rio::io_context ioc;
         rssl::context srv_ctx(rssl::method::tlsv12_server);
@@ -148,6 +149,10 @@ static std::pair<std::future<std::error_code>, std::thread> start_echo_server_th
             ready.set_value();
             promise->set_value(e);
             return;
+        }
+
+        if (test_alpn) {
+            srv_ctx.set_alpn_protos({"h2", "http/1.1"});
         }
 
         using endpoint_t = typename acceptor_t::endpoint_type;
@@ -165,6 +170,11 @@ static std::pair<std::future<std::error_code>, std::thread> start_echo_server_th
         stream.handshake(ec);
         if (ec) {
             promise->set_value(ec);
+            return;
+        }
+
+        if (test_alpn && stream.negotiated_protocol() != "h2") {
+            promise->set_value(std::make_error_code(std::errc::protocol_error));
             return;
         }
 
@@ -411,22 +421,25 @@ TEST_CASE("ssl_stream: synchronous TLS 1.2 handshake client <-> server", "[ssl_h
     auto ready_fut = ready.get_future();
     auto port_fut = port_promise.get_future();
 
-    auto [server_fut, server_thread] = start_echo_server_thread(ready, port_promise);
+    auto [server_fut, server_thread] = start_echo_server_thread(ready, port_promise, true);
     ready_fut.wait();
     int test_port = port_fut.get();
     std::error_code ec;
     rio::io_context ioc;
     rssl::context cli_ctx(rssl::method::tlsv12_client);
     setup_client_context(cli_ctx);
+    cli_ctx.set_alpn_protos({"http/1.1", "h2"});
     socket_t tcp_sock(ioc);
     tcp_sock.connect(endpoint_t(rip::address_v4::loopback(), test_port), ec);
     ;
     REQUIRE_FALSE(ec);
     rssl::stream<socket_t> stream(utility::move(tcp_sock), cli_ctx);
     stream.set_server_name(TEST_HOST);
+    CHECK(stream.negotiated_protocol().empty());
     stream.handshake(ec);
     REQUIRE_FALSE(ec);
     CHECK(stream.is_handshaked());
+    CHECK(stream.negotiated_protocol() == "h2");
     const rainy::core::text::string msg = "ping";
     stream.write_some(rio::buffer(msg), ec);
     REQUIRE_FALSE(ec);

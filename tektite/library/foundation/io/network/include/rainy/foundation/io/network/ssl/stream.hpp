@@ -300,6 +300,13 @@ namespace rainy::foundation::io::net::ssl {
             return impl_ && impl_->is_handshaked();
         }
 
+        /** @brief Returns the negotiated protocol, or an empty string if none was negotiated.
+         *  @brief 返回协商出的协议，未协商出协议时返回空字符串。
+         */
+        RAINY_NODISCARD core::text::string negotiated_protocol() const noexcept {
+            return is_handshaked() ? impl_->negotiated_protocol() : core::text::string{};
+        }
+
         native_handle_type native_handle() noexcept {
             return impl_ ? impl_->native_handle() : nullptr;
         }

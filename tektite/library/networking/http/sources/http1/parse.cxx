@@ -1,6 +1,4 @@
-#include <rainy/core/algorithm/basic_algorithm.hpp>
-#include <rainy/core/text/charconv.hpp>
-#include <rainy/networking/http/http1/core.hpp>
+#include <rainy/networking/http/implements/http1/core.hpp>
 #include <rainy/networking/http/request.hpp>
 
 namespace rainy::networking::http::implements {
@@ -54,13 +52,6 @@ namespace rainy::networking::http::implements {
         bool chunked{};
     };
 
-    bool parse_decimal(core::text::string_view text, std::size_t &value) noexcept {
-        if (text.empty()) {
-            return false;
-        }
-        const auto result = core::text::from_chars(text.data(), text.data() + text.size(), value);
-        return result && result.ptr == text.data() + text.size();
-    }
 
     bool parse_fields(core::text::string_view head, core::text::string_view &start, parsed_fields &fields, std::error_code &error) {
         error.clear();
@@ -95,7 +86,7 @@ namespace rainy::networking::http::implements {
                 error = std::make_error_code(std::errc::invalid_argument);
                 return false;
             }
-            auto field = header_field{.name = make_string(name), .value = make_string(value)};
+            auto field = header_field{.name = core::text::string(name), .value = core::text::string(value)};
             const auto lower = field.name.to_lower_copy();
             if (lower == "transfer-encoding") {
                 if (fields.has_transfer_encoding) {
@@ -118,7 +109,7 @@ namespace rainy::networking::http::implements {
                     return false;
                 }
                 fields.has_host = true;
-                fields.host = make_string(value);
+                fields.host = core::text::string(value);
             }
             fields.headers.push_back(utility::move(field));
             offset = end + 2;
@@ -142,54 +133,7 @@ namespace rainy::networking::http::implements {
         return false;
     }
 
-    bool is_scheme(core::text::string_view value) noexcept {
-        if (value.empty()) {
-            return false;
-        }
-        const auto first = value.front();
-        const bool first_is_alpha = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z');
-        if (!first_is_alpha) {
-            return false;
-        }
-        return core::algorithm::all_of(value.begin(), value.end(), [](const auto ch) {
-            return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '+' || ch == '-' ||
-                   ch == '.';
-        });
-    }
 
-    bool parse_authority(core::text::string_view text, request_target &target, std::error_code &error) {
-        if (text.empty() || !is_target_text(text) || text.find('@') != core::text::string_view::npos) {
-            error = std::make_error_code(std::errc::invalid_argument);
-            return false;
-        }
-        if (text.front() == '[') {
-            const auto close = text.find(']');
-            if (close == core::text::string_view::npos) {
-                error = std::make_error_code(std::errc::invalid_argument);
-                return false;
-            }
-            target.host(text.substr(1, close - 1));
-            text = text.substr(close + 1);
-        } else {
-            const auto colon = text.find(':');
-            target.host(text.substr(0, colon));
-            text = colon == core::text::string_view::npos ? core::text::string_view{} : text.substr(colon);
-        }
-        if (target.host().empty() || target.host().find('/') != core::text::string::npos ||
-            target.host().find('?') != core::text::string::npos) {
-            error = std::make_error_code(std::errc::invalid_argument);
-            return false;
-        }
-        if (!text.empty()) {
-            std::size_t port{};
-            if (text.front() != ':' || !parse_decimal(text.substr(1), port) || port > 65535) {
-                error = std::make_error_code(std::errc::invalid_argument);
-                return false;
-            }
-            target.port(static_cast<unsigned short>(port));
-        }
-        return true;
-    }
 }
 
 namespace rainy::networking::http::http1 {

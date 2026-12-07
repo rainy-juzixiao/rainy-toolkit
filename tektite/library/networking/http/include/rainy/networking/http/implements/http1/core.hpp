@@ -15,7 +15,8 @@
  */
 #ifndef RAINY_NETWORKING_HTTP_IMPLEMENTS_HTTP1_HPP
 #define RAINY_NETWORKING_HTTP_IMPLEMENTS_HTTP1_HPP
-#include <rainy/networking/http/http1/stream.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
+#include <rainy/networking/http/implements/http1/stream.hpp>
 
 #include <system_error>
 
@@ -62,18 +63,10 @@ namespace rainy::networking::http::http1 {
 namespace rainy::networking::http::implements {
     bool is_token(core::text::string_view value) noexcept;
     bool is_field_value(core::text::string_view value) noexcept;
-    bool is_target_text(core::text::string_view value) noexcept;
-    bool is_scheme(core::text::string_view value) noexcept;
-    bool parse_decimal(core::text::string_view text, std::size_t &value) noexcept;
-    bool parse_authority(core::text::string_view text, request_target &target, std::error_code &error);
     bool valid_trailer(core::text::string_view line);
     bool has_connection_option(const header_fields &headers, core::text::string_view option);
     void decoded_chunked_headers(header_fields &headers, std::size_t length);
     core::text::string decimal_string(std::size_t value);
     bool append_chunked_body(core::text::string &wire, core::text::string_view body);
-    void close_stream(http1::tcp_stream &stream) noexcept;
-    void close_stream(http1::tls_stream &stream) noexcept;
-    void reject_request(http1::tcp_stream &stream, http_code status, http_version version);
-    void reject_request(http1::tls_stream &stream, http_code status, http_version version);
 }
 #endif

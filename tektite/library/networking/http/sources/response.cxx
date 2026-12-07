@@ -34,6 +34,11 @@ namespace rainy::networking::http {
         return *this;
     }
 
+    response &response::header(core::text::string_view name, core::text::string_view value) {
+        headers_.push_back({core::text::string(name), core::text::string(value)});
+        return *this;
+    }
+
     response &response::body(core::text::string_view value) {
         string_type replacement{value.data() == nullptr ? "" : value.data(), value.size()};
         body_.swap(replacement);
