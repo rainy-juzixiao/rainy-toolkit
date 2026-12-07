@@ -1,4 +1,5 @@
 #include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/implements/http2/frame.hpp>
 
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/memory/shared_ptr.hpp>
@@ -89,7 +90,7 @@ namespace rainy::networking::http::http1 {
                 }
                 const auto protocol = stream.negotiated_protocol();
                 if (multiplex && (protocol == "h2" || (!tls && options.protocol == protocol_policy::http_2_only))) {
-                    multiplex(stream, dispatch, options, stopping);
+                    multiplex(stream, dispatch, options, stopping, false);
                     return false;
                 }
                 if (options.protocol == protocol_policy::http_2_only || (!protocol.empty() && protocol != "http/1.1")) {
@@ -99,7 +100,32 @@ namespace rainy::networking::http::http1 {
                 stream.set_request_deadline(foundation::io::net::implements::after(options.idle_timeout), options.request_timeout,
                                             stopping);
                 std::error_code error;
-                const auto head = stream.input.head(stream, error, options.max_request_header_size);
+                constexpr core::text::string_view preface{http2::connection_preface};
+                char prefix_bytes[preface.size()];
+                core::text::string_view prefix;
+                if (multiplex && !tls && !stream.cleartext_protocol_selected) {
+                    stream.cleartext_protocol_selected = true;
+                    // Read only as far as the preface so HTTP/2 frames remain on the wire.
+                    std::size_t size = 0;
+                    while (size < preface.size()) {
+                        const auto count =
+                            stream.read_some(foundation::io::mutable_buffer{prefix_bytes + size, preface.size() - size}, error);
+                        if (error) {
+                            return false;
+                        }
+                        size += count;
+                        prefix = {prefix_bytes, size};
+                        if (count == 0 || prefix != preface.substr(0, size)) {
+                            break;
+                        }
+                    }
+                    if (prefix == preface) {
+                        stream.finish_waiting_for_request();
+                        multiplex(stream, dispatch, options, stopping, true);
+                        return false;
+                    }
+                }
+                const auto head = stream.input.head(stream, error, options.max_request_header_size, prefix);
                 stream.finish_waiting_for_request();
                 if (error) {
                     if (error == std::errc::message_size) {

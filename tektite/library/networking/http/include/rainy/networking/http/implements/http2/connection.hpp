@@ -9,7 +9,8 @@
 namespace rainy::networking::http::http2 {
     class connection {
     public:
-        connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout);
+        connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout,
+                   bool preface_received = false);
         ~connection();
         connection(const connection &) = delete;
         connection &operator=(const connection &) = delete;

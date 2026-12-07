@@ -45,7 +45,8 @@ namespace rainy::networking::http::http1 {
         core::text::string until_eof(http1::tls_stream &stream, std::error_code &error);
 
         bool buffered() const noexcept { return !pending_.empty(); }
-        core::text::string head(connection &stream, std::error_code &error, std::size_t limit);
+        core::text::string head(connection &stream, std::error_code &error, std::size_t limit,
+                                core::text::string_view prefix = {});
         core::text::string line(connection &stream, std::error_code &error);
         core::text::string body(connection &stream, std::size_t length, std::error_code &error);
         core::text::string chunked_body(connection &stream, std::error_code &error, std::size_t limit);

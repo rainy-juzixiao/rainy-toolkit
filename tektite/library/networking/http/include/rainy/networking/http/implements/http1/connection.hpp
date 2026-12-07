@@ -36,6 +36,7 @@ namespace rainy::networking::http::http1 {
         }
 
         reader input;
+        bool cleartext_protocol_selected{false};
     };
 
     std::size_t write_wire(connection &stream, const core::text::string &wire, std::error_code &error);
@@ -55,7 +56,8 @@ namespace rainy::networking::http::http1 {
                                 core::memory::nebula_ptr<connection> stream);
     using multiplexed_dispatch = void (*)(foundation::io::net::implements::deadline_stream &wire,
                                           core::memory::shared_ptr<implements::request_dispatch> dispatcher,
-                                          const server_options &options, const core::concurrency::atomic<bool> &shutdown);
+                                          const server_options &options, const core::concurrency::atomic<bool> &shutdown,
+                                          bool preface_received);
     core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error,
                                                                              multiplexed_dispatch multiplex = nullptr);
 }

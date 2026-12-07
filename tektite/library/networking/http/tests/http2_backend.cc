@@ -435,3 +435,62 @@ TEST_CASE("HTTP/2 applies header limits and cancels expired requests independent
     REQUIRE(reply);
     CHECK(reply->body() == "ok");
 }
+
+TEST_CASE("HTTP automatic serves cleartext HTTP/1.1 and HTTP/2 prior knowledge on one port") {
+    using namespace rainy::networking::http;
+
+    loopback_server fixture(server_options{});
+    fixture.server.post("/echo", [](const request &message) { return response{}.body(message.body() + "\n"); });
+    fixture.start();
+
+    const auto url = fixture.url();
+    client_options options;
+    options.timeout = std::chrono::seconds{2};
+    client http1(url, options);
+    const auto legacy = http1.post("/echo", "hello");
+    REQUIRE(legacy);
+    CHECK(legacy->version() == http_version::http_1_1);
+    CHECK(legacy->body() == "hello\n");
+
+    options.protocol = protocol_policy::http_2_only;
+    client http2(url, options);
+    const auto multiplexed = http2.post("/echo", "hello", "application/x-www-form-urlencoded", {{"Content-Length", "5"}});
+    REQUIRE(multiplexed);
+    CHECK(multiplexed->version() == http_version::http_2);
+    CHECK(multiplexed->body() == "hello\n");
+
+    const auto reused = http1.post("/echo", "again");
+    REQUIRE(reused);
+    CHECK(reused->version() == http_version::http_1_1);
+    CHECK(reused->body() == "again\n");
+}
+
+TEST_CASE("HTTP automatic detects a cleartext HTTP/2 preface split across reads") {
+    using namespace rainy::networking::http;
+    using namespace rainy::networking::http::http2;
+
+    loopback_server fixture(server_options{});
+    fixture.start();
+
+    rainy::foundation::io::net::implements::deadline_stream wire;
+    const auto limit = rainy::foundation::io::net::implements::after(std::chrono::seconds{2});
+    wire.set_deadline(limit);
+    REQUIRE_FALSE(wire.connect("127.0.0.1", fixture.port));
+    const rainy::core::text::string_view preface{connection_preface};
+    constexpr std::size_t split = 12;
+    send_raw(wire, preface.substr(0, split));
+    wire.set_deadline(rainy::foundation::io::net::implements::after(std::chrono::milliseconds{100}));
+    std::error_code error;
+    char byte{};
+    CHECK(wire.read_some(rainy::foundation::io::mutable_buffer{&byte, 1}, error) == 0);
+    CHECK(error == std::errc::timed_out);
+
+    wire.set_deadline(limit);
+    send_raw(wire, preface.substr(split));
+    send_raw(wire, encode_frame(frame_type::settings, 0, 0, {}));
+    CHECK(read_peer_frame(wire).header.type == frame_type::settings);
+    const auto acknowledged = read_peer_frame(wire);
+    CHECK(acknowledged.header.type == frame_type::settings);
+    CHECK((acknowledged.header.flags & ack) != 0);
+    send_raw(wire, encode_frame(frame_type::settings, ack, 0, {}));
+}

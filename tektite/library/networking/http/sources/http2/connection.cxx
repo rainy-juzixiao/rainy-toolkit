@@ -31,9 +31,10 @@ namespace rainy::networking::http::http2 {
             std::uint32_t credit{};
         };
 
-        state(bool client_role, std::size_t header_size, std::size_t body_size, std::chrono::milliseconds timeout) :
+        state(bool client_role, std::size_t header_size, std::size_t body_size, std::chrono::milliseconds timeout,
+              bool preface_received) :
             client(client_role), header_limit(header_size), body_limit(body_size), request_timeout(timeout),
-            expect_preface(!client_role) {
+            expect_preface(!client_role && !preface_received) {
         }
 
         void queue(frame_type type, unsigned flags, std::uint32_t id, core::text::string_view data = {}) {
@@ -681,8 +682,9 @@ namespace rainy::networking::http::http2 {
         std::size_t active_handlers{0};
     };
 
-    connection::connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout) :
-        state_(core::memory::make_nebula<state>(client, header_limit, body_limit, request_timeout)) {
+    connection::connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout,
+                           bool preface_received) :
+        state_(core::memory::make_nebula<state>(client, header_limit, body_limit, request_timeout, preface_received)) {
     }
 
     connection::~connection() = default;
