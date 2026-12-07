@@ -33,5 +33,6 @@ namespace rainy::networking::http::implements {
                                                                      std::error_code &error) = 0;
         virtual core::memory::nebula_ptr<server_backend> make_server(const server_options &options, std::error_code &error) = 0;
     };
+    protocol_factory &protocols() noexcept;
 }
 #endif

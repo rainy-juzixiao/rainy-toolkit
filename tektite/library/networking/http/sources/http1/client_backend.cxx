@@ -2,10 +2,9 @@
 
 namespace rainy::networking::http::http1 {
     namespace {
-        namespace ssl = foundation::io::net::ssl;
 
-        core::memory::nebula_ptr<connection> open_connection(const origin &key, const client_tls_options &options, deadline limit,
-                                                             std::error_code &error) {
+        core::memory::nebula_ptr<connection> open_connection(const origin &key, const client_tls_options &options,
+                                                             implements::deadline limit, std::error_code &error) {
             auto stream = core::memory::make_nebula<connection>();
             stream->set_deadline(limit);
             if ((error = stream->connect(key.host, key.port))) {
@@ -17,19 +16,21 @@ namespace rainy::networking::http::http1 {
             if (key.tls) {
 #if RAINY_HAS_OPENSSL
                 try {
-                    ssl::context context(ssl::method::tls_client);
+                    foundation::io::net::ssl::context context(foundation::io::net::ssl::method::tls_client);
                     if ((error = configure_tls(context, options)) ||
                         (error = stream->handshake(context, options.server_name.empty() ? key.host : options.server_name,
                                                    options.verify_hostname))) {
                         return {};
                     }
                 } catch (const std::system_error &) {
-                    error = make_error_code(transport_error::tls_failure);
+                    error = foundation::io::net::implements::make_error_code(
+                        foundation::io::net::implements::transport_error::tls_failure);
                     return {};
                 }
 #else
                 static_cast<void>(options);
-                error = make_error_code(transport_error::tls_failure);
+                error =
+                    foundation::io::net::implements::make_error_code(foundation::io::net::implements::transport_error::tls_failure);
                 return {};
 #endif
             }
@@ -43,7 +44,8 @@ namespace rainy::networking::http::http1 {
 
         std::error_code read_error(std::error_code error) {
             if (error == std::errc::timed_out || error == std::errc::message_size ||
-                error == make_error_code(transport_error::tls_failure)) {
+                error ==
+                    foundation::io::net::implements::make_error_code(foundation::io::net::implements::transport_error::tls_failure)) {
                 return error;
             }
             if (error == std::errc::invalid_argument || error == std::errc::protocol_error) {
@@ -57,8 +59,8 @@ namespace rainy::networking::http::http1 {
             explicit client_backend(client_options options) : options_(utility::move(options)) {
             }
 
-            result send(const request &message, deadline limit) override {
-                if (clock::now() >= limit) {
+            result send(const request &message, implements::deadline limit) override {
+                if (std::chrono::steady_clock::now() >= limit) {
                     return std::make_error_code(std::errc::timed_out);
                 }
                 const auto &target = message.target();
@@ -148,7 +150,7 @@ namespace rainy::networking::http::http1 {
                 if (error) {
                     return read_error(error);
                 }
-                if (clock::now() >= limit) {
+                if (std::chrono::steady_clock::now() >= limit) {
                     return std::make_error_code(std::errc::timed_out);
                 }
 
@@ -163,6 +165,12 @@ namespace rainy::networking::http::http1 {
 
             void close_idle() noexcept override {
                 pool_.clear();
+            }
+
+            void seed(const request_target &target, core::memory::nebula_ptr<connection> stream) {
+                const origin key{target.host().to_lower_copy(), target.port() ? *target.port() : static_cast<std::uint16_t>(443),
+                                 true};
+                pool_.put(key, utility::move(stream));
             }
 
             http_version negotiated_version() const noexcept override {
@@ -182,4 +190,9 @@ namespace rainy::networking::http::http1 {
         }
         return {};
     }
+    void seed_client_connection(implements::client_backend &backend, const request_target &target,
+                                core::memory::nebula_ptr<connection> stream) {
+        static_cast<client_backend &>(backend).seed(target, utility::move(stream));
+    }
+
 }

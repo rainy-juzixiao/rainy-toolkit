@@ -23,8 +23,8 @@ namespace rainy::networking::http::http1 {
         }
     }
 
-    connection_pool::reservation::reservation(connection_pool &pool, const origin &key, deadline limit, std::error_code &error) :
-        pool_(pool), key_(key), held_(pool_.acquire(key_, limit)) {
+    connection_pool::reservation::reservation(connection_pool &pool, const origin &key, implements::deadline limit,
+                                              std::error_code &error) : pool_(pool), key_(key), held_(pool_.acquire(key_, limit)) {
         if (!held_) {
             error = std::make_error_code(std::errc::timed_out);
         }
@@ -36,10 +36,10 @@ namespace rainy::networking::http::http1 {
         }
     }
 
-    bool connection_pool::acquire(const origin &key, deadline limit) {
+    bool connection_pool::acquire(const origin &key, implements::deadline limit) {
         foundation::concurrency::unique_lock lock(mutex_);
         for (;;) {
-            if (clock::now() >= limit) {
+            if (std::chrono::steady_clock::now() >= limit) {
                 return false;
             }
             auto position = active_.begin();
@@ -56,7 +56,7 @@ namespace rainy::networking::http::http1 {
                 ++position->count;
                 return true;
             }
-            if (limit == deadline::max()) {
+            if (limit == implements::deadline::max()) {
                 available_.wait(lock);
             } else {
                 available_.wait_until(lock, limit);
@@ -82,7 +82,7 @@ namespace rainy::networking::http::http1 {
     void connection_pool::reap() {
         foundation::concurrency::unique_lock lock(mutex_);
         while (!stopping_) {
-            prune(clock::now());
+            prune(std::chrono::steady_clock::now());
             if (idle_.empty()) {
                 changed_.wait(lock);
             } else {
@@ -91,7 +91,7 @@ namespace rainy::networking::http::http1 {
         }
     }
 
-    void connection_pool::prune(deadline now) {
+    void connection_pool::prune(implements::deadline now) {
         auto it = idle_.begin();
         while (it != idle_.end()) {
             if (it->expires <= now) {
@@ -104,7 +104,7 @@ namespace rainy::networking::http::http1 {
 
     core::memory::nebula_ptr<connection> connection_pool::take(const origin &key) {
         foundation::concurrency::unique_lock lock(mutex_);
-        prune(clock::now());
+        prune(std::chrono::steady_clock::now());
         for (auto i = idle_.size(); i > 0; --i) {
             auto it = idle_.begin() + (i - 1);
             if (same_origin(it->key, key)) {
@@ -120,7 +120,7 @@ namespace rainy::networking::http::http1 {
 
     void connection_pool::put(const origin &key, core::memory::nebula_ptr<connection> stream) {
         foundation::concurrency::unique_lock lock(mutex_);
-        const auto now = clock::now();
+        const auto now = std::chrono::steady_clock::now();
         prune(now);
         std::size_t count = 0;
         for (const auto &entry: idle_) {

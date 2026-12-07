@@ -7,8 +7,6 @@
 
 namespace rainy::networking::http::http1 {
     namespace {
-        namespace concurrency = foundation::concurrency;
-        namespace ssl = foundation::io::net::ssl;
 
         core::text::string_view view(const core::text::string &text) noexcept {
             return {text.data(), text.size()};
@@ -57,21 +55,22 @@ namespace rainy::networking::http::http1 {
 
         struct idle_connection {
             core::memory::nebula_ptr<connection> stream;
-            deadline expires;
+            implements::deadline expires;
         };
 
         struct server_run {
-            server_run(server_options configuration, core::memory::shared_ptr<ssl::context> tls_context,
-                       implements::request_dispatch dispatcher) :
-                options(utility::move(configuration)), tls(utility::move(tls_context)), dispatch(utility::move(dispatcher)) {
+            server_run(server_options configuration, core::memory::shared_ptr<foundation::io::net::ssl::context> tls_context,
+                       implements::request_dispatch dispatcher, multiplexed_dispatch alternative) :
+                options(utility::move(configuration)), tls(utility::move(tls_context)),
+                dispatch(core::memory::make_shared<implements::request_dispatch>(utility::move(dispatcher))), multiplex(alternative) {
                 active.reserve(worker_count);
             }
 
             void stop() {
                 {
-                    concurrency::unique_lock lock(mutex);
+                    foundation::concurrency::unique_lock lock(mutex);
                     if (!stopping.exchange(true)) {
-                        shutdown_limit = after(options.shutdown_timeout);
+                        shutdown_limit = foundation::io::net::implements::after(options.shutdown_timeout);
                         queue.clear();
                         idle.clear();
                     }
@@ -81,15 +80,24 @@ namespace rainy::networking::http::http1 {
 
             bool handle(connection &stream) {
                 stream.set_cancel_flag(force);
-                stream.set_deadline(after(options.request_timeout));
-                if (tls && !stream.encrypted() && stream.handshake(*tls)) {
+                stream.set_deadline(foundation::io::net::implements::after(options.request_timeout));
+                if (tls && !stream.encrypted() && stream.handshake(*tls, {}, false, {})) {
                     return false;
                 }
                 if (stopping.load()) {
                     return false;
                 }
+                const auto protocol = stream.negotiated_protocol();
+                if (multiplex && (protocol == "h2" || (!tls && options.protocol == protocol_policy::http_2_only))) {
+                    multiplex(stream, dispatch, options, stopping);
+                    return false;
+                }
+                if (options.protocol == protocol_policy::http_2_only || (!protocol.empty() && protocol != "http/1.1")) {
+                    return false;
+                }
                 // The request timeout starts on the first newly received bytes.
-                stream.set_request_deadline(after(options.idle_timeout), options.request_timeout, stopping);
+                stream.set_request_deadline(foundation::io::net::implements::after(options.idle_timeout), options.request_timeout,
+                                            stopping);
                 std::error_code error;
                 const auto head = stream.input.head(stream, error, options.max_request_header_size);
                 stream.finish_waiting_for_request();
@@ -154,7 +162,7 @@ namespace rainy::networking::http::http1 {
                 }
                 response reply;
                 try {
-                    reply = dispatch(message);
+                    reply = (*dispatch)(message);
                 } catch (...) {
                     reply = response{http_code::internal_server_error};
                 }
@@ -174,16 +182,16 @@ namespace rainy::networking::http::http1 {
             }
 
             void park(core::memory::nebula_ptr<connection> stream) {
-                concurrency::unique_lock lock(mutex);
+                foundation::concurrency::unique_lock lock(mutex);
                 if (!stopping.load() && idle.size() < idle_limit) {
-                    idle.push_back({utility::move(stream), after(options.idle_timeout)});
+                    idle.push_back({utility::move(stream), foundation::io::net::implements::after(options.idle_timeout)});
                 }
             }
 
             void schedule_ready() {
-                concurrency::unique_lock lock(mutex);
+                foundation::concurrency::unique_lock lock(mutex);
                 auto position = idle.begin();
-                const auto now = clock::now();
+                const auto now = std::chrono::steady_clock::now();
                 while (position != idle.end()) {
                     if (position->expires <= now) {
                         position = idle.erase(position);
@@ -201,7 +209,7 @@ namespace rainy::networking::http::http1 {
                 for (;;) {
                     core::memory::nebula_ptr<connection> stream;
                     {
-                        concurrency::unique_lock lock(mutex);
+                        foundation::concurrency::unique_lock lock(mutex);
                         ready.wait(lock, [&] { return stopping.load() || !queue.empty(); });
                         if (stopping.load()) {
                             break;
@@ -217,7 +225,7 @@ namespace rainy::networking::http::http1 {
                         // A connection or handler failure must not end the accept loop.
                     }
                     {
-                        concurrency::unique_lock lock(mutex);
+                        foundation::concurrency::unique_lock lock(mutex);
                         const auto it = core::algorithm::find(active.begin(), active.end(), stream.get());
                         active.erase(it);
                     }
@@ -230,34 +238,36 @@ namespace rainy::networking::http::http1 {
                     }
                 }
                 {
-                    concurrency::unique_lock lock(mutex);
+                    foundation::concurrency::unique_lock lock(mutex);
                     --workers;
                 }
                 ready.notify_all();
             }
 
             const server_options options;
-            const core::memory::shared_ptr<ssl::context> tls;
-            implements::request_dispatch dispatch;
-            concurrency::mutex mutex;
-            concurrency::condition_variable ready;
+            const core::memory::shared_ptr<foundation::io::net::ssl::context> tls;
+            const core::memory::shared_ptr<implements::request_dispatch> dispatch;
+            const multiplexed_dispatch multiplex;
+            foundation::concurrency::mutex mutex;
+            foundation::concurrency::condition_variable ready;
             core::collections::vector<core::memory::nebula_ptr<connection>> queue;
             core::collections::vector<idle_connection> idle;
             core::collections::vector<connection *> active;
             core::concurrency::atomic<bool> stopping{false};
             core::concurrency::atomic<bool> force{false};
-            deadline shutdown_limit{deadline::max()};
+            implements::deadline shutdown_limit{implements::deadline::max()};
             std::size_t workers{0};
         };
 
         class server_backend final : public implements::server_backend {
         public:
-            server_backend(server_options options, core::memory::shared_ptr<ssl::context> tls) :
-                options_(utility::move(options)), tls_(utility::move(tls)) {
+            server_backend(server_options options, core::memory::shared_ptr<foundation::io::net::ssl::context> tls,
+                           multiplexed_dispatch alternative) :
+                options_(utility::move(options)), tls_(utility::move(tls)), multiplex_(alternative) {
             }
 
             std::error_code bind(const address &requested) override {
-                concurrency::unique_lock lock(mutex_);
+                foundation::concurrency::unique_lock lock(mutex_);
                 if (listener_.is_open() || run_) {
                     return std::make_error_code(std::errc::address_in_use);
                 }
@@ -265,30 +275,30 @@ namespace rainy::networking::http::http1 {
             }
 
             address local_address() const noexcept override {
-                concurrency::unique_lock lock(mutex_);
+                foundation::concurrency::unique_lock lock(mutex_);
                 return bound_;
             }
 
             std::error_code serve(implements::request_dispatch dispatch) override {
                 core::memory::shared_ptr<server_run> run;
                 {
-                    concurrency::unique_lock lock(mutex_);
+                    foundation::concurrency::unique_lock lock(mutex_);
                     if (run_) {
                         return std::make_error_code(std::errc::operation_in_progress);
                     }
                     if (!listener_.is_open()) {
                         return std::make_error_code(std::errc::not_connected);
                     }
-                    run = core::memory::make_shared<server_run>(options_, tls_, utility::move(dispatch));
+                    run = core::memory::make_shared<server_run>(options_, tls_, utility::move(dispatch), multiplex_);
                     run_ = run;
                 }
 
-                core::collections::vector<concurrency::thread> threads;
+                core::collections::vector<foundation::concurrency::thread> threads;
                 std::error_code error;
                 try {
                     threads.reserve(worker_count);
                     for (std::size_t i = 0; i < worker_count; ++i) {
-                        concurrency::unique_lock lock(run->mutex);
+                        foundation::concurrency::unique_lock lock(run->mutex);
                         if (run->stopping.load()) {
                             break;
                         }
@@ -297,7 +307,7 @@ namespace rainy::networking::http::http1 {
                     }
                     while (!run->stopping.load()) {
                         run->schedule_ready();
-                        auto stream = listener_.accept(run->stopping, after(accept_interval), error);
+                        auto stream = listener_.accept(run->stopping, foundation::io::net::implements::after(accept_interval), error);
                         if (error == std::errc::timed_out) {
                             error.clear();
                             continue;
@@ -314,15 +324,15 @@ namespace rainy::networking::http::http1 {
                 }
                 run->stop();
                 {
-                    concurrency::unique_lock lock(mutex_);
+                    foundation::concurrency::unique_lock lock(mutex_);
                     listener_.close();
                     bound_ = {};
                 }
 
-                concurrency::unique_lock lock(run->mutex);
+                foundation::concurrency::unique_lock lock(run->mutex);
                 const auto all_finished = [&] { return run->workers == 0; };
                 bool finished = true;
-                if (run->shutdown_limit == deadline::max()) {
+                if (run->shutdown_limit == implements::deadline::max()) {
                     run->ready.wait(lock, all_finished);
                 } else {
                     finished = run->ready.wait_until(lock, run->shutdown_limit, all_finished);
@@ -344,7 +354,7 @@ namespace rainy::networking::http::http1 {
                     }
                 }
                 {
-                    concurrency::unique_lock state_lock(mutex_);
+                    foundation::concurrency::unique_lock state_lock(mutex_);
                     run_.reset();
                 }
                 if (error == std::errc::operation_canceled) {
@@ -354,7 +364,7 @@ namespace rainy::networking::http::http1 {
             }
 
             void stop() noexcept override {
-                concurrency::unique_lock lock(mutex_);
+                foundation::concurrency::unique_lock lock(mutex_);
                 if (run_) {
                     run_->stop();
                 } else {
@@ -365,37 +375,46 @@ namespace rainy::networking::http::http1 {
 
         private:
             const server_options options_;
-            const core::memory::shared_ptr<ssl::context> tls_;
-            mutable concurrency::mutex mutex_;
+            const core::memory::shared_ptr<foundation::io::net::ssl::context> tls_;
+            const multiplexed_dispatch multiplex_;
+            mutable foundation::concurrency::mutex mutex_;
             listener listener_;
             address bound_;
             core::memory::shared_ptr<server_run> run_;
         };
     }
 
-    core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error) {
+    core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error,
+                                                                             multiplexed_dispatch multiplex) {
         error.clear();
-        if (options.protocol != protocol_policy::automatic && options.protocol != protocol_policy::http_1_1_only) {
+        if (options.protocol != protocol_policy::automatic && options.protocol != protocol_policy::http_1_1_only &&
+            (!multiplex || options.protocol != protocol_policy::http_2_only)) {
             error = std::make_error_code(std::errc::protocol_not_supported);
             return {};
         }
-        core::memory::shared_ptr<ssl::context> tls;
+        core::memory::shared_ptr<foundation::io::net::ssl::context> tls;
         if (options.tls) {
 #if RAINY_HAS_OPENSSL
             try {
-                tls = core::memory::make_shared<ssl::context>(ssl::method::tls_server);
+                tls = core::memory::make_shared<foundation::io::net::ssl::context>(foundation::io::net::ssl::method::tls_server);
                 if ((error = configure_tls(*tls, *options.tls))) {
                     return {};
                 }
+                if (multiplex && options.protocol == protocol_policy::automatic) {
+                    tls->set_alpn_protos({"h2", "http/1.1"});
+                } else if (options.protocol == protocol_policy::http_2_only) {
+                    tls->set_alpn_protos({"h2"});
+                }
             } catch (const std::system_error &) {
-                error = make_error_code(transport_error::tls_failure);
+                error =
+                    foundation::io::net::implements::make_error_code(foundation::io::net::implements::transport_error::tls_failure);
                 return {};
             }
 #else
-            error = make_error_code(transport_error::tls_failure);
+            error = foundation::io::net::implements::make_error_code(foundation::io::net::implements::transport_error::tls_failure);
             return {};
 #endif
         }
-        return core::memory::make_nebula<server_backend>(utility::move(options), utility::move(tls));
+        return core::memory::make_nebula<server_backend>(utility::move(options), utility::move(tls), multiplex);
     }
 }

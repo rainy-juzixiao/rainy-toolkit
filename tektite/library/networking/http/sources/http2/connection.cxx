@@ -1,0 +1,918 @@
+#include <rainy/core/algorithm/minmax.hpp>
+#include <rainy/foundation/concurrency/condition_variable.hpp>
+#include <rainy/networking/http/implements/http1/core.hpp>
+#include <rainy/networking/http/implements/http2/connection.hpp>
+#include <rainy/networking/http/implements/http2/hpack_decoder.hpp>
+#include <rainy/networking/http/implements/http2/hpack_encoder.hpp>
+
+namespace rainy::networking::http::http2 {
+    namespace {
+        constexpr std::uint32_t local_stream_limit = 100;
+        constexpr auto poll_interval = std::chrono::milliseconds{2};
+        constexpr auto idle_timeout = std::chrono::seconds{60};
+
+        bool response_body_allowed(const stream &value) noexcept {
+            const auto status = static_cast<unsigned>(value.incoming_response.status());
+            return value.method != "HEAD" && status != 204 && status != 205 && status != 304;
+        }
+
+        std::error_code closed_error() noexcept {
+            return std::make_error_code(std::errc::connection_aborted);
+        }
+    }
+
+    struct connection::state {
+        using stream_ptr = core::memory::shared_ptr<stream>;
+        using clock = std::chrono::steady_clock;
+
+        struct write_item {
+            core::text::string bytes;
+            std::uint32_t credit_id{};
+            std::uint32_t credit{};
+        };
+
+        state(bool client_role, std::size_t header_size, std::size_t body_size, std::chrono::milliseconds timeout) :
+            client(client_role), header_limit(header_size), body_limit(body_size), request_timeout(timeout),
+            expect_preface(!client_role) {
+        }
+
+        void queue(frame_type type, unsigned flags, std::uint32_t id, core::text::string_view data = {}) {
+            outgoing.push_back({encode_frame(type, flags, id, data)});
+        }
+
+        void update_window(std::uint32_t id, std::uint32_t increment) {
+            if (increment == 0) {
+                return;
+            }
+            core::text::string payload;
+            append_uint32(payload, increment);
+            outgoing.push_back({encode_frame(frame_type::window_update, 0, id, payload), id, increment});
+        }
+
+        void send_goaway(error_code code) {
+            if (goaway_sent && code == error_code::no_error) {
+                return;
+            }
+            goaway_sent = true;
+            closing.store(true);
+            core::text::string payload;
+            append_uint32(payload, last_processed);
+            append_uint32(payload, static_cast<std::uint32_t>(code));
+            queue(frame_type::goaway, 0, 0, payload);
+        }
+
+        void start() {
+            if (client) {
+                outgoing.push_back({connection_preface});
+            }
+            core::text::string data;
+            if (client) {
+                data.append("\x00\x02", 2);
+                append_uint32(data, 0);
+            }
+            data.append("\x00\x03", 2);
+            append_uint32(data, local_stream_limit);
+            if (header_limit <= 0xffffffffu) {
+                data.append("\x00\x06", 2);
+                append_uint32(data, static_cast<std::uint32_t>(header_limit));
+            }
+            queue(frame_type::settings, 0, 0, data);
+        }
+
+        stream_ptr find(std::uint32_t id) const {
+            for (const auto &item: streams) {
+                if (item->id == id) {
+                    return item;
+                }
+            }
+            return {};
+        }
+
+        bool idle_stream(std::uint32_t id) const noexcept {
+            if (client) {
+                return (id & 1u) == 0 || id > highest_local;
+            }
+            return (id & 1u) == 0 || id > highest_remote;
+        }
+
+        void reset(stream &value, error_code code, std::error_code error) {
+            if (value.id != 0 && value.state != stream_state::closed && (!client || value.headers_sent)) {
+                core::text::string body;
+                append_uint32(body, static_cast<std::uint32_t>(code));
+                queue(frame_type::rst_stream, 0, value.id, body);
+            }
+            value.state = stream_state::closed;
+            if (!value.completed) {
+                value.error = error;
+                value.completed = true;
+                changed.notify_all();
+            }
+        }
+
+        void reject_stream(std::uint32_t id, error_code code) {
+            core::text::string payload;
+            append_uint32(payload, static_cast<std::uint32_t>(code));
+            queue(frame_type::rst_stream, 0, id, payload);
+        }
+
+        void terminate(std::error_code reason) noexcept {
+            foundation::concurrency::unique_lock lock(mutex);
+            closed_error_ = reason ? reason : closed_error();
+            closing.store(true);
+            finished.store(true);
+            for (auto &item: streams) {
+                if (!item->completed) {
+                    item->error = closed_error_;
+                    item->completed = true;
+                }
+                item->state = stream_state::closed;
+            }
+            changed.notify_all();
+        }
+
+        void prune() {
+            for (auto it = streams.begin(); it != streams.end();) {
+                const auto &item = *it;
+                if (item->state == stream_state::closed && !item->handling) {
+                    it = streams.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+
+        void activate() {
+            if (!peer_settings || closing.load()) {
+                return;
+            }
+            std::size_t active = 0;
+            for (const auto &item: streams) {
+                if (item->id && item->state != stream_state::closed) {
+                    ++active;
+                }
+            }
+            for (const auto &item: streams) {
+                if (active >= peer_stream_limit || active >= local_stream_limit) {
+                    break;
+                }
+                if (item->id || item->state == stream_state::closed) {
+                    continue;
+                }
+                if (highest_local == max_stream_id) {
+                    send_goaway(error_code::no_error);
+                    break;
+                }
+                highest_local = highest_local == 0 ? 1 : highest_local + 2;
+                item->id = highest_local;
+                item->state = stream_state::open;
+                item->send_window = peer_initial_window;
+                ++active;
+            }
+        }
+
+        void split_headers(stream &item) {
+            std::size_t budget = peer_header_limit;
+            for (const auto &field: item.outgoing_headers) {
+                if (budget < 32 || field.name.size() > budget - 32 || field.value.size() > budget - 32 - field.name.size()) {
+                    if (client && !item.headers_sent) {
+                        item.state = stream_state::closed;
+                        item.completed = true;
+                        item.error = std::make_error_code(std::errc::message_size);
+                        changed.notify_all();
+                    } else {
+                        reset(item, error_code::enhance_your_calm, std::make_error_code(std::errc::message_size));
+                    }
+                    return;
+                }
+                budget -= field.name.size() + field.value.size() + 32;
+            }
+            auto block = encoder.encode(item.outgoing_headers);
+            const auto view = core::text::string_view{block};
+            std::size_t offset = 0;
+            do {
+                const auto chunk = view.substr(offset, peer_frame_size);
+                const bool first = offset == 0;
+                offset += chunk.size();
+                unsigned flags = offset == block.size() ? end_headers : 0;
+                if (first && item.outgoing_body.empty()) {
+                    flags |= end_stream;
+                }
+                queue(first ? frame_type::headers : frame_type::continuation, flags, item.id, chunk);
+            } while (offset != block.size());
+            item.headers_sent = true;
+            if (item.outgoing_body.empty()) {
+                item.close_local();
+            }
+        }
+
+        void produce() {
+            const auto now = clock::now();
+            for (const auto &item: streams) {
+                if (item->state != stream_state::closed && (item->cancelled || now >= item->limit)) {
+                    reset(*item, error_code::cancel, std::make_error_code(std::errc::timed_out));
+                }
+            }
+            if (client) {
+                activate();
+            }
+            if (!outgoing.empty()) {
+                prune();
+                return;
+            }
+            for (const auto &item: streams) {
+                if (!item->outgoing_ready || !item->can_send()) {
+                    continue;
+                }
+                if (!item->headers_sent) {
+                    split_headers(*item);
+                    continue;
+                }
+                if (send_window <= 0 || item->send_window <= 0) {
+                    continue;
+                }
+                const auto credit = (core::algorithm::min) (send_window, item->send_window);
+                const auto length =
+                    (core::algorithm::min) (static_cast<std::size_t>(credit), static_cast<std::size_t>(peer_frame_size));
+                const auto chunk = core::text::string_view{item->outgoing_body}.substr(item->written, length);
+                item->written += chunk.size();
+                const bool last = item->written == item->outgoing_body.size();
+                queue(frame_type::data, last ? end_stream : 0, item->id, chunk);
+                item->send_window -= static_cast<std::int64_t>(chunk.size());
+                send_window -= static_cast<std::int64_t>(chunk.size());
+                if (last) {
+                    item->close_local();
+                }
+            }
+            prune();
+        }
+
+        error_code apply_settings(const frame &value) {
+            if (value.header.flags & ack) {
+                if (!awaiting_settings_ack) {
+                    return error_code::protocol_error;
+                }
+                awaiting_settings_ack = false;
+                return error_code::no_error;
+            }
+            const auto payload = core::text::string_view{value.payload};
+            for (std::size_t offset = 0; offset != payload.size(); offset += 6) {
+                const auto id = (static_cast<unsigned>(static_cast<unsigned char>(payload[offset])) << 8) |
+                                static_cast<unsigned char>(payload[offset + 1]);
+                const auto number = read_uint32(payload.substr(offset + 2, 4));
+                switch (id) {
+                    case 1:
+                        encoder.peer_table_size(number);
+                        break;
+                    case 2:
+                        if (client || number > 1) {
+                            return error_code::protocol_error;
+                        }
+                        break;
+                    case 3:
+                        peer_stream_limit = number;
+                        break;
+                    case 4: {
+                        if (number > max_stream_id) {
+                            return error_code::flow_control_error;
+                        }
+                        const auto delta = static_cast<std::int64_t>(number) - peer_initial_window;
+                        for (auto &item: streams) {
+                            if (item->id && item->state != stream_state::closed) {
+                                item->send_window += delta;
+                                if (item->send_window > max_stream_id) {
+                                    return error_code::flow_control_error;
+                                }
+                            }
+                        }
+                        peer_initial_window = number;
+                        break;
+                    }
+                    case 5:
+                        if (number < default_frame_size || number > max_frame_size) {
+                            return error_code::protocol_error;
+                        }
+                        peer_frame_size = number;
+                        break;
+                    case 6:
+                        peer_header_limit = number;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            peer_settings = true;
+            queue(frame_type::settings, ack, 0);
+            return error_code::no_error;
+        }
+
+        error_code window_update(const frame &value) {
+            const auto id = value.header.stream_id;
+            const auto increment = read_uint32(value.payload) & max_stream_id;
+            if (id == 0) {
+                if (increment == 0) {
+                    return error_code::protocol_error;
+                }
+                if (send_window > max_stream_id - increment) {
+                    return error_code::flow_control_error;
+                }
+                send_window += increment;
+                return error_code::no_error;
+            }
+            if (idle_stream(id)) {
+                return error_code::protocol_error;
+            }
+            const auto target = find(id);
+            if (!target || target->state == stream_state::closed) {
+                return error_code::no_error;
+            }
+            if (increment == 0 || target->send_window > max_stream_id - increment) {
+                reset(*target, increment == 0 ? error_code::protocol_error : error_code::flow_control_error,
+                      std::make_error_code(std::errc::protocol_error));
+            } else {
+                target->send_window += increment;
+            }
+            return error_code::no_error;
+        }
+
+        void complete_inbound(stream &target) {
+            target.close_remote();
+            if (client) {
+                if (!valid_content_length(target.incoming_response.headers(), target.incoming_body.size(),
+                                          response_body_allowed(target))) {
+                    target.error = std::make_error_code(std::errc::protocol_error);
+                    if (target.can_send()) {
+                        reset(target, error_code::protocol_error, target.error);
+                    } else {
+                        reject_stream(target.id, error_code::protocol_error);
+                    }
+                } else {
+                    target.incoming_response.body(target.incoming_body);
+                }
+                target.completed = true;
+                // An early final response can terminate an upload without replaying it.
+                if (target.can_send()) {
+                    reset(target, error_code::cancel, {});
+                }
+            } else if (!valid_content_length(target.incoming_request.headers(), target.incoming_body.size(), true)) {
+                reset(target, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
+            } else {
+                target.incoming_request.body(target.incoming_body);
+                target.incoming_body.clear();
+                target.request_ready = true;
+            }
+            changed.notify_all();
+        }
+
+        error_code finish_headers(std::uint32_t id) {
+            header_fields fields;
+            const auto result = decoder.decode(header_block, fields, header_limit);
+            header_block.clear();
+            continuation_id = 0;
+            if (result == hpack_result::compression_error) {
+                return error_code::compression_error;
+            }
+            auto item = find(id);
+            if (!item) {
+                reject_stream(id, goaway_sent ? error_code::refused_stream : error_code::stream_closed);
+                return error_code::no_error;
+            }
+            if (!item->can_receive()) {
+                reject_stream(id, error_code::stream_closed);
+                return error_code::no_error;
+            }
+            if (result == hpack_result::header_list_too_large) {
+                reset(*item, error_code::enhance_your_calm, std::make_error_code(std::errc::message_size));
+                return error_code::no_error;
+            }
+            if (item->received_headers) {
+                if (!header_ends_stream || item->received_trailers || !valid_trailers(fields)) {
+                    reset(*item, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
+                    return error_code::no_error;
+                }
+                item->received_trailers = true;
+            } else if (client) {
+                if (!decode_response_fields(fields, item->incoming_response)) {
+                    reset(*item, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
+                    return error_code::no_error;
+                }
+                if (static_cast<unsigned>(item->incoming_response.status()) < 200) {
+                    if (header_ends_stream) {
+                        reset(*item, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
+                    }
+                    return error_code::no_error;
+                }
+                item->received_headers = true;
+            } else {
+                if (!decode_request_fields(fields, item->incoming_request)) {
+                    reset(*item, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
+                    return error_code::no_error;
+                }
+                item->received_headers = true;
+            }
+            if (header_ends_stream) {
+                complete_inbound(*item);
+            }
+            return error_code::no_error;
+        }
+
+        error_code read_headers(const frame &value) {
+            const auto id = value.header.stream_id;
+            core::text::string_view fragment;
+            if (!field_fragment(value, fragment)) {
+                return error_code::protocol_error;
+            }
+            if (value.header.type == frame_type::headers) {
+                if (!find(id) && idle_stream(id)) {
+                    if (client || (id & 1u) == 0) {
+                        return error_code::protocol_error;
+                    }
+                    if (!goaway_sent) {
+                        highest_remote = id;
+                        std::size_t active = 0;
+                        for (const auto &item: streams) {
+                            if (item->state != stream_state::closed) {
+                                ++active;
+                            }
+                        }
+                        if (active < local_stream_limit) {
+                            auto item = core::memory::make_shared<stream>();
+                            last_processed = id;
+                            item->id = id;
+                            item->state = stream_state::open;
+                            item->send_window = peer_initial_window;
+                            item->limit = foundation::io::net::implements::after(request_timeout);
+                            streams.push_back(utility::move(item));
+                        } else {
+                            refused_header = true;
+                        }
+                    }
+                }
+                header_ends_stream = (value.header.flags & end_stream) != 0;
+            }
+            if (fragment.size() > (1024u * 1024u) - header_block.size()) {
+                return error_code::enhance_your_calm;
+            }
+            if (!fragment.empty()) {
+                header_block.append(fragment.data(), fragment.size());
+            }
+            if (value.header.flags & end_headers) {
+                if (refused_header) {
+                    refused_header = false;
+                    header_fields discarded;
+                    const auto result = decoder.decode(header_block, discarded, 0);
+                    header_block.clear();
+                    continuation_id = 0;
+                    if (result == hpack_result::compression_error) {
+                        return error_code::compression_error;
+                    }
+                    reject_stream(id, error_code::refused_stream);
+                    return error_code::no_error;
+                }
+                return finish_headers(id);
+            }
+            continuation_id = id;
+            return error_code::no_error;
+        }
+
+        error_code read_data(const frame &value) {
+            const auto id = value.header.stream_id;
+            const auto cost = value.header.length;
+            if (cost > receive_window) {
+                return error_code::flow_control_error;
+            }
+            receive_window -= cost;
+            if (idle_stream(id)) {
+                return error_code::protocol_error;
+            }
+            const auto item = find(id);
+            if (!item || !item->can_receive()) {
+                update_window(0, cost);
+                reject_stream(id, error_code::stream_closed);
+                return error_code::no_error;
+            }
+            if (cost > item->receive_window) {
+                update_window(0, cost);
+                reset(*item, error_code::flow_control_error, std::make_error_code(std::errc::protocol_error));
+                return error_code::no_error;
+            }
+            item->receive_window -= cost;
+            core::text::string_view data;
+            if (!field_fragment(value, data)) {
+                return error_code::protocol_error;
+            }
+            update_window(0, cost);
+            if (!item->received_headers || (client && !response_body_allowed(*item) && !data.empty())) {
+                reset(*item, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
+                return error_code::no_error;
+            }
+            if (data.size() > body_limit - item->incoming_body.size()) {
+                reset(*item, error_code::cancel, std::make_error_code(std::errc::message_size));
+                return error_code::no_error;
+            }
+            if (!data.empty()) {
+                item->incoming_body.append(data.data(), data.size());
+            }
+            if (value.header.flags & end_stream) {
+                complete_inbound(*item);
+            } else {
+                update_window(id, cost);
+            }
+            return error_code::no_error;
+        }
+
+        error_code consume(const frame &value) {
+            const auto &header = value.header;
+            if (const auto error = validate_frame(header); error != error_code::no_error) {
+                return error;
+            }
+            if (!peer_settings && (header.type != frame_type::settings || (header.flags & ack))) {
+                return error_code::protocol_error;
+            }
+            if (continuation_id != 0 ? header.type != frame_type::continuation || header.stream_id != continuation_id
+                                     : header.type == frame_type::continuation) {
+                return error_code::protocol_error;
+            }
+            switch (header.type) {
+                case frame_type::settings:
+                    return apply_settings(value);
+                case frame_type::headers:
+                case frame_type::continuation:
+                    return read_headers(value);
+                case frame_type::data:
+                    return read_data(value);
+                case frame_type::window_update:
+                    return window_update(value);
+                case frame_type::ping:
+                    if (!(header.flags & ack)) {
+                        queue(frame_type::ping, ack, 0, value.payload);
+                    }
+                    return error_code::no_error;
+                case frame_type::rst_stream: {
+                    if (idle_stream(header.stream_id)) {
+                        return error_code::protocol_error;
+                    }
+                    const auto target = find(header.stream_id);
+                    if (target && target->state != stream_state::closed) {
+                        target->state = stream_state::closed;
+                        if (!target->completed) {
+                            target->error = std::make_error_code(std::errc::connection_reset);
+                            target->completed = true;
+                            changed.notify_all();
+                        }
+                    }
+                    return error_code::no_error;
+                }
+                case frame_type::goaway: {
+                    const auto last = read_uint32(value.payload) & max_stream_id;
+                    closing.store(true);
+                    for (auto &item: streams) {
+                        if (client && (!item->id || item->id > last)) {
+                            if (!item->completed) {
+                                item->error = closed_error();
+                                item->completed = true;
+                            }
+                            item->state = stream_state::closed;
+                        }
+                    }
+                    changed.notify_all();
+                    return error_code::no_error;
+                }
+                case frame_type::push_promise:
+                    return error_code::protocol_error;
+                default:
+                    return error_code::no_error;
+            }
+        }
+
+        error_code consume_bytes(core::text::string &bytes) {
+            if (expect_preface) {
+                constexpr auto preface_size = sizeof(connection_preface) - 1;
+                const auto size = (core::algorithm::min) (bytes.size(), preface_size);
+                if (core::text::string_view{bytes}.substr(0, size) != core::text::string_view{connection_preface, size}) {
+                    return error_code::protocol_error;
+                }
+                if (bytes.size() < preface_size) {
+                    return error_code::no_error;
+                }
+                bytes.erase(0, preface_size);
+                expect_preface = false;
+            }
+            while (bytes.size() >= 9) {
+                frame value;
+                decode_frame_header(bytes, value.header);
+                if (value.header.length > default_frame_size) {
+                    return error_code::frame_size_error;
+                }
+                if (bytes.size() - 9 < value.header.length) {
+                    break;
+                }
+                value.payload = bytes.substr(9, value.header.length);
+                if (auto error = consume(value); error != error_code::no_error) {
+                    return error;
+                }
+                bytes.erase(0, 9 + value.header.length);
+            }
+            return error_code::no_error;
+        }
+
+        bool write_one(foundation::io::net::implements::deadline_stream &wire, std::error_code &error,
+                       implements::deadline maximum = implements::deadline::max()) {
+            write_item item;
+            implements::deadline limit;
+            {
+                foundation::concurrency::unique_lock lock(mutex);
+                if (outgoing.empty()) {
+                    return false;
+                }
+                item = utility::move(outgoing.front());
+                outgoing.erase(outgoing.begin());
+                limit = (core::algorithm::min) (foundation::io::net::implements::after(request_timeout), maximum);
+            }
+            wire.set_deadline(limit);
+            const auto sent = foundation::io::write(wire, foundation::io::const_buffer{item.bytes.data(), item.bytes.size()}, error);
+            if (!error && sent != item.bytes.size()) {
+                error = std::make_error_code(std::errc::io_error);
+            }
+            if (error) {
+                return false;
+            }
+            if (item.credit) {
+                foundation::concurrency::unique_lock lock(mutex);
+                if (item.credit_id == 0) {
+                    receive_window += item.credit;
+                } else if (auto target = find(item.credit_id)) {
+                    target->receive_window += item.credit;
+                }
+            }
+            return true;
+        }
+
+        const bool client;
+        const std::size_t header_limit;
+        const std::size_t body_limit;
+        const std::chrono::milliseconds request_timeout;
+        mutable foundation::concurrency::mutex mutex;
+        foundation::concurrency::condition_variable changed;
+        core::collections::vector<stream_ptr> streams;
+        core::collections::vector<write_item> outgoing;
+        core::concurrency::atomic<bool> closing{false};
+        core::concurrency::atomic<bool> finished{false};
+        bool stop_requested{false};
+        bool peer_settings{false};
+        bool awaiting_settings_ack{true};
+        bool expect_preface;
+        bool goaway_sent{false};
+        bool header_ends_stream{false};
+        bool refused_header{false};
+        std::uint32_t highest_local{0};
+        std::uint32_t highest_remote{0};
+        std::uint32_t last_processed{0};
+        std::uint32_t continuation_id{0};
+        std::uint32_t peer_initial_window{default_window_size};
+        std::uint32_t peer_stream_limit{max_stream_id};
+        std::uint32_t peer_frame_size{default_frame_size};
+        std::uint32_t peer_header_limit{0xffffffffu};
+        std::int64_t send_window{default_window_size};
+        std::int64_t receive_window{default_window_size};
+        core::text::string header_block;
+        hpack_encoder encoder;
+        hpack_decoder decoder;
+        std::error_code closed_error_;
+        std::size_t active_handlers{0};
+    };
+
+    connection::connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout) :
+        state_(core::memory::make_nebula<state>(client, header_limit, body_limit, request_timeout)) {
+    }
+
+    connection::~connection() = default;
+
+    bool connection::can_accept() const noexcept {
+        return !state_->closing.load();
+    }
+
+    bool connection::closed() const noexcept {
+        return state_->finished.load();
+    }
+
+    bool connection::close_if_idle() {
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        for (const auto &item: state_->streams) {
+            if (item->state != stream_state::closed) {
+                return false;
+            }
+        }
+        state_->closing.store(true);
+        state_->stop_requested = true;
+        state_->changed.notify_all();
+        return true;
+    }
+
+    void connection::stop() noexcept {
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        state_->closing.store(true);
+        state_->stop_requested = true;
+        state_->changed.notify_all();
+    }
+
+    result connection::send(const request &message, implements::deadline limit) {
+        auto item = core::memory::make_shared<stream>();
+        if (!encode_request_fields(message, item->outgoing_headers)) {
+            return std::make_error_code(std::errc::invalid_argument);
+        }
+        item->limit = limit;
+        item->outgoing_body = message.body();
+        item->method = message.method();
+        item->outgoing_ready = true;
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        if (state_->closing.load()) {
+            return state_->closed_error_ ? state_->closed_error_ : closed_error();
+        }
+        state_->streams.push_back(item);
+        state_->changed.notify_all();
+        const auto done = [&] { return item->completed; };
+        if (limit == implements::deadline::max()) {
+            state_->changed.wait(lock, done);
+        } else if (!state_->changed.wait_until(lock, limit, done)) {
+            item->cancelled = true;
+            state_->changed.notify_all();
+            return std::make_error_code(std::errc::timed_out);
+        }
+        if (item->error) {
+            return item->error;
+        }
+        return utility::move(item->incoming_response);
+    }
+
+    void connection::run(foundation::io::net::implements::deadline_stream &wire, const core::concurrency::atomic<bool> *shutdown,
+                         std::chrono::milliseconds grace) noexcept {
+        std::error_code error;
+        try {
+            auto &s = *state_;
+            auto shutdown_limit = implements::deadline::max();
+            auto idle_limit = state::clock::now() + idle_timeout;
+            const auto settings_limit = foundation::io::net::implements::after(s.request_timeout);
+            core::text::string pending;
+            {
+                foundation::concurrency::unique_lock lock(s.mutex);
+                s.start();
+            }
+            while (!error) {
+                {
+                    foundation::concurrency::unique_lock lock(s.mutex);
+                    const auto now = state::clock::now();
+                    if ((shutdown && shutdown->load()) || s.stop_requested) {
+                        if (!s.goaway_sent) {
+                            s.send_goaway(error_code::no_error);
+                            shutdown_limit = foundation::io::net::implements::after(grace);
+                        }
+                    }
+                    if ((!s.peer_settings || s.awaiting_settings_ack) && now >= settings_limit) {
+                        s.outgoing.clear();
+                        s.send_goaway(error_code::settings_timeout);
+                        error = std::make_error_code(std::errc::timed_out);
+                    }
+                    if (!error) {
+                        s.produce();
+                    }
+                    if (!s.streams.empty()) {
+                        idle_limit = now + idle_timeout;
+                    }
+                    if (!s.closing.load() && s.streams.empty() && now >= idle_limit) {
+                        s.send_goaway(error_code::no_error);
+                    }
+                    if (now >= shutdown_limit || (s.closing.load() && s.outgoing.empty() && (s.streams.empty() || s.stop_requested))) {
+                        break;
+                    }
+                }
+                std::error_code write_error;
+                const bool wrote = s.write_one(wire, write_error, shutdown_limit);
+                if (write_error || error) {
+                    if (write_error) {
+                        error = write_error;
+                    }
+                    break;
+                }
+
+                if (wire.readable()) {
+                    char bytes[default_frame_size];
+                    wire.set_deadline(foundation::io::net::implements::after(poll_interval));
+                    const auto count = wire.read_some(foundation::io::mutable_buffer{bytes, sizeof(bytes)}, error);
+                    if (error == std::errc::timed_out) {
+                        error.clear();
+                        continue;
+                    }
+                    if (error || count == 0) {
+                        break;
+                    }
+                    pending.append(bytes, count);
+                    error_code protocol_error;
+                    {
+                        foundation::concurrency::unique_lock lock(s.mutex);
+                        protocol_error = s.consume_bytes(pending);
+                        if (protocol_error != error_code::no_error) {
+                            s.outgoing.clear();
+                            s.send_goaway(protocol_error);
+                        }
+                    }
+                    if (protocol_error != error_code::no_error) {
+                        std::error_code ignored;
+                        s.write_one(wire, ignored);
+                        error = std::make_error_code(std::errc::protocol_error);
+                    }
+                } else if (!wrote) {
+                    foundation::concurrency::unique_lock lock(s.mutex);
+                    s.changed.wait_for(lock, poll_interval);
+                }
+            }
+        } catch (...) {
+            error = std::make_error_code(std::errc::io_error);
+        }
+        state_->terminate(error);
+    }
+
+    void connection::dispatch(implements::request_dispatch &handler) {
+        auto &s = *state_;
+        for (;;) {
+            state::stream_ptr selected;
+            request input;
+            {
+                foundation::concurrency::unique_lock lock(s.mutex);
+                s.changed.wait(lock, [&] {
+                    if (s.finished.load()) {
+                        return true;
+                    }
+                    for (const auto &item: s.streams) {
+                        if (item->request_ready && item->state != stream_state::closed) {
+                            selected = item;
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                if (s.finished.load()) {
+                    return;
+                }
+                selected->request_ready = false;
+                selected->handling = true;
+                ++s.active_handlers;
+                input = utility::move(selected->incoming_request);
+            }
+            response reply;
+            try {
+                reply = input.method() == "CONNECT" ? response{http_code::method_not_allowed} : handler(input);
+                if (static_cast<unsigned>(reply.status()) < 200) {
+                    reply = response{http_code::internal_server_error};
+                }
+            } catch (...) {
+                reply = response{http_code::internal_server_error};
+            }
+            header_fields fields;
+            bool prepared = false;
+            const bool body_allowed = input.method() != "HEAD" && reply.status() != http_code::no_content &&
+                                      reply.status() != http_code::not_modified && reply.status() != http_code::reset_content;
+            try {
+                bool encoded = encode_response_fields(reply, fields);
+                if (encoded) {
+                    encoded = valid_content_length(fields, reply.body().size(), body_allowed || input.method() == "HEAD");
+                }
+                if (!encoded) {
+                    reply = response{http_code::internal_server_error};
+                    fields.clear();
+                    encode_response_fields(reply, fields);
+                }
+                if (input.method() == "HEAD" && !reply.body().empty()) {
+                    bool length = false;
+                    for (const auto &field: fields) {
+                        length = length || field.name == "content-length";
+                    }
+                    if (!length) {
+                        fields.push_back({"content-length", implements::decimal_string(reply.body().size())});
+                    }
+                }
+                prepared = true;
+            } catch (...) {
+            }
+            {
+                foundation::concurrency::unique_lock lock(s.mutex);
+                selected->handling = false;
+                --s.active_handlers;
+                if (selected->state != stream_state::closed && !prepared) {
+                    s.reset(*selected, error_code::internal_error, std::make_error_code(std::errc::io_error));
+                } else if (selected->state != stream_state::closed) {
+                    selected->outgoing_headers = utility::move(fields);
+                    if (body_allowed) {
+                        selected->outgoing_body = reply.body();
+                    }
+                    selected->outgoing_ready = true;
+                }
+                s.changed.notify_all();
+            }
+        }
+    }
+
+    bool connection::dispatch_finished() const noexcept {
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        return state_->active_handlers == 0;
+    }
+}

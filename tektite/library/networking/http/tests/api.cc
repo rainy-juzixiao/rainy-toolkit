@@ -47,17 +47,13 @@ TEST_CASE("HTTP public models and result") {
     CHECK_THROWS_AS(static_cast<void>(*failure), std::system_error);
 }
 
-TEST_CASE("HTTP public API rejects an unavailable protocol") {
+TEST_CASE("HTTP/1.1 policy rejects an explicit HTTP/2 request") {
     using namespace rainy::networking::http;
     client_options options;
-    options.protocol = protocol_policy::http_2_only;
+    options.protocol = protocol_policy::http_1_1_only;
     client agent(options);
-    CHECK(agent.get("https://example.test/").error() == std::errc::protocol_not_supported);
-
-    server_options server_configuration;
-    server_configuration.protocol = protocol_policy::http_2_only;
-    server service(server_configuration);
-    service.get("/items/{id}", [](const request &) { return response{}; });
-    CHECK(service.bind({"127.0.0.1", 0}) == std::errc::protocol_not_supported);
-    service.stop();
+    request_target target;
+    target.scheme("https").host("example.test").path("/");
+    const request message{"GET", rainy::utility::move(target), http_version::http_2};
+    CHECK(agent.send(message).error() == std::errc::protocol_not_supported);
 }

@@ -8,19 +8,12 @@
 #include <rainy/networking/http/server.hpp>
 
 namespace {
-    using namespace rainy;
-    using namespace rainy::networking::http;
-    using namespace std::chrono_literals;
-    namespace concurrency = foundation::concurrency;
-    namespace io = foundation::io;
-    using tcp = io::net::ip::tcp;
-
-    core::text::string_view view(const core::text::string &text) {
+    rainy::core::text::string_view view(const rainy::core::text::string &text) {
         return {text.data(), text.size()};
     }
 
     struct running_server {
-        explicit running_server(server_options options = {}) : service(utility::move(options)) {
+        explicit running_server(rainy::networking::http::server_options options = {}) : service(rainy::utility::move(options)) {
         }
 
         ~running_server() {
@@ -37,47 +30,53 @@ namespace {
             worker.start([this] { serve_error = service.serve(); });
         }
 
-        core::text::string url(core::text::string_view scheme = "http") const {
-            core::text::string url(scheme);
+        rainy::core::text::string url(rainy::core::text::string_view scheme = "http") const {
+            rainy::core::text::string url(scheme);
             url += "://127.0.0.1:";
             char digits[5];
-            const auto converted = core::text::to_chars(digits, digits + sizeof(digits), port);
+            const auto converted = rainy::core::text::to_chars(digits, digits + sizeof(digits), port);
             url.append(digits, static_cast<std::size_t>(converted.ptr - digits));
             return url;
         }
 
-        tcp::socket connect(io::io_context &context) const {
-            tcp::socket socket(context);
-            socket.connect(tcp::endpoint(io::net::ip::address_v4::loopback(), port));
+        rainy::foundation::io::net::ip::tcp::socket connect(rainy::foundation::io::io_context &context) const {
+            rainy::foundation::io::net::ip::tcp::socket socket(context);
+            socket.connect(
+                rainy::foundation::io::net::ip::tcp::endpoint(rainy::foundation::io::net::ip::address_v4::loopback(), port));
             return socket;
         }
 
-        server service;
+        rainy::networking::http::server service;
         std::uint16_t port{0};
         std::error_code serve_error;
-        concurrency::thread worker;
+        rainy::foundation::concurrency::thread worker;
     };
 
-    void write(tcp::socket &socket, core::text::string_view text) {
+    void write(rainy::foundation::io::net::ip::tcp::socket &socket, rainy::core::text::string_view text) {
         std::error_code error;
-        const auto written = io::write(socket, io::const_buffer{text.data(), text.size()}, error);
+        const auto written =
+            rainy::foundation::io::write(socket, rainy::foundation::io::const_buffer{text.data(), text.size()}, error);
         REQUIRE_FALSE(error);
         REQUIRE(written == text.size());
     }
 
-    response read_head(tcp::socket &socket, http1::reader &reader, core::text::string_view method = "GET") {
+    rainy::networking::http::response read_head(rainy::foundation::io::net::ip::tcp::socket &socket,
+                                                rainy::networking::http::http1::reader &reader,
+                                                rainy::core::text::string_view method = "GET") {
         std::error_code error;
         const auto head = reader.head(socket, error);
         REQUIRE_FALSE(error);
-        response reply;
+        rainy::networking::http::response reply;
         std::size_t length{};
-        http1::response_framing framing{};
-        REQUIRE(http1::parse_response_head(view(head), reply, length, framing, method, error));
+        rainy::networking::http::http1::response_framing framing{};
+        REQUIRE(rainy::networking::http::http1::parse_response_head(view(head), reply, length, framing, method, error));
         return reply;
     }
 }
 
 TEST_CASE("HTTP backends dispatch methods, path parameters and status responses", "[http-backend]") {
+    using namespace rainy::networking::http;
+
     running_server server;
     server.service.get("/items/fixed", [](const request &) {
         response reply;
@@ -115,7 +114,7 @@ TEST_CASE("HTTP backends dispatch methods, path parameters and status responses"
     CHECK(missing->status() == http_code::not_found);
     CHECK_FALSE(missing.error());
 
-    const core::text::string large(1024 * 1024, 'x');
+    const rainy::core::text::string large(1024 * 1024, 'x');
     const auto large_reply = agent.post("/echo", view(large), "text/plain", {{"Transfer-Encoding", "chunked"}});
     REQUIRE(large_reply);
     CHECK(large_reply->body() == large);
@@ -143,7 +142,7 @@ TEST_CASE("HTTP backends dispatch methods, path parameters and status responses"
     CHECK_FALSE(failed.error());
     REQUIRE(agent.get("/items/fixed"));
 
-    io::io_context context;
+    rainy::foundation::io::io_context context;
     auto legacy = server.connect(context);
     http1::reader reader;
     write(legacy, "GET /items/fixed HTTP/1.0\r\n\r\n");
@@ -153,6 +152,8 @@ TEST_CASE("HTTP backends dispatch methods, path parameters and status responses"
 }
 
 TEST_CASE("HTTP server bounds and classifies wire requests", "[http-backend]") {
+    using namespace rainy::networking::http;
+
     server_options limits;
     limits.max_request_header_size = 128;
     limits.max_request_body_size = 8;
@@ -160,8 +161,8 @@ TEST_CASE("HTTP server bounds and classifies wire requests", "[http-backend]") {
     server.service.post("/", [](const request &message) { return response{}.body(view(message.body())); });
     server.start();
 
-    io::io_context context;
-    const auto send_head = [&](core::text::string_view text) {
+    rainy::foundation::io::io_context context;
+    const auto send_head = [&](rainy::core::text::string_view text) {
         auto socket = server.connect(context);
         http1::reader reader;
         write(socket, text);
@@ -172,8 +173,8 @@ TEST_CASE("HTTP server bounds and classifies wire requests", "[http-backend]") {
     CHECK(send_head("POST / HTTP/1.1\r\nHost: example.test\r\nContent-Length: 9\r\n\r\n") == http_code::payload_too_large);
     CHECK(send_head("POST / HTTP/1.1\r\nHost: example.test\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n") ==
           http_code::payload_too_large);
-    const auto oversized =
-        core::text::string("GET / HTTP/1.1\r\nHost: example.test\r\nX-Pad: ") + core::text::string(128, 'x') + "\r\n\r\n";
+    const auto oversized = rainy::core::text::string("GET / HTTP/1.1\r\nHost: example.test\r\nX-Pad: ") +
+                           rainy::core::text::string(128, 'x') + "\r\n\r\n";
     CHECK(send_head(view(oversized)) == http_code::request_header_fields_too_large);
     CHECK(send_head("CONNECT example.test:443 HTTP/1.1\r\nHost: example.test:443\r\n\r\n") == http_code::method_not_allowed);
 
@@ -189,15 +190,17 @@ TEST_CASE("HTTP server bounds and classifies wire requests", "[http-backend]") {
 }
 
 TEST_CASE("HTTP client redirects preserve a 307 request and use the initial deadline", "[http-backend]") {
+    using namespace rainy::networking::http;
+
     running_server server;
     server.service.post("/directory/start",
                         [](const request &) { return response{http_code::temporary_redirect}.header("Location", "../finish"); });
     server.service.post("/finish", [](const request &message) { return response{}.body(view(message.body())); });
-    concurrency::mutex mutex;
-    concurrency::condition_variable changed;
+    rainy::foundation::concurrency::mutex mutex;
+    rainy::foundation::concurrency::condition_variable changed;
     bool release = false;
     server.service.get("/slow", [&](const request &) {
-        concurrency::unique_lock lock(mutex);
+        rainy::foundation::concurrency::unique_lock lock(mutex);
         changed.wait(lock, [&] { return release; });
         return response{};
     });
@@ -216,11 +219,11 @@ TEST_CASE("HTTP client redirects preserve a 307 request and use the initial dead
     REQUIRE(followed);
     CHECK(followed->body() == "preserved");
 
-    options.timeout = 100ms;
+    options.timeout = std::chrono::milliseconds{100};
     client impatient(view(base), options);
     const auto expired = impatient.get("/slow");
     {
-        concurrency::unique_lock lock(mutex);
+        rainy::foundation::concurrency::unique_lock lock(mutex);
         release = true;
     }
     changed.notify_all();
@@ -231,24 +234,27 @@ TEST_CASE("HTTP client redirects preserve a 307 request and use the initial dead
 }
 
 TEST_CASE("HTTP client reuses a socket and closes idle and close-delimited sockets", "[http-backend]") {
-    io::io_context context;
-    tcp::acceptor listener(context, tcp::endpoint(io::net::ip::address_v4::loopback(), 0), true);
+    using namespace rainy::networking::http;
+
+    rainy::foundation::io::io_context context;
+    rainy::foundation::io::net::ip::tcp::acceptor listener(
+        context, rainy::foundation::io::net::ip::tcp::endpoint(rainy::foundation::io::net::ip::address_v4::loopback(), 0), true);
     const auto port = listener.local_endpoint().port();
     char digits[5];
-    const auto converted = core::text::to_chars(digits, digits + sizeof(digits), port);
-    core::text::string base = "http://localhost:";
+    const auto converted = rainy::core::text::to_chars(digits, digits + sizeof(digits), port);
+    rainy::core::text::string base = "http://localhost:";
     base.append(digits, static_cast<std::size_t>(converted.ptr - digits));
     bool reused = false;
     bool closed = false;
-    concurrency::thread peer(concurrency::thread::policy::auto_join, [&] {
+    rainy::foundation::concurrency::thread peer(rainy::foundation::concurrency::thread::policy::auto_join, [&] {
         std::error_code error;
         auto socket = listener.accept(error);
         if (error) {
             return;
         }
         http1::reader reader;
-        constexpr core::text::string_view fixed = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
-        constexpr core::text::string_view chunked =
+        constexpr rainy::core::text::string_view fixed = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+        constexpr rainy::core::text::string_view chunked =
             "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
         for (int i = 0; i < 2; ++i) {
             const auto head = reader.head(socket, error);
@@ -256,14 +262,14 @@ TEST_CASE("HTTP client reuses a socket and closes idle and close-delimited socke
                 break;
             }
             const auto reply = i == 0 ? fixed : chunked;
-            io::write(socket, io::const_buffer{reply.data(), reply.size()}, error);
+            rainy::foundation::io::write(socket, rainy::foundation::io::const_buffer{reply.data(), reply.size()}, error);
             if (error) {
                 return;
             }
             reused = i == 1;
         }
         char byte{};
-        closed = socket.read_some(io::mutable_buffer{&byte, 1}, error) == 0 && !error;
+        closed = socket.read_some(rainy::foundation::io::mutable_buffer{&byte, 1}, error) == 0 && !error;
         socket.close(error);
         auto last = listener.accept(error);
         if (error) {
@@ -272,13 +278,14 @@ TEST_CASE("HTTP client reuses a socket and closes idle and close-delimited socke
         http1::reader last_reader;
         static_cast<void>(last_reader.head(last, error));
         if (!error) {
-            constexpr core::text::string_view close_delimited = "HTTP/1.0 200 OK\r\n\r\nlast";
-            io::write(last, io::const_buffer{close_delimited.data(), close_delimited.size()}, error);
+            constexpr rainy::core::text::string_view close_delimited = "HTTP/1.0 200 OK\r\n\r\nlast";
+            rainy::foundation::io::write(last, rainy::foundation::io::const_buffer{close_delimited.data(), close_delimited.size()},
+                                         error);
         }
     });
 
     client_options options;
-    options.timeout = 1200ms;
+    options.timeout = std::chrono::milliseconds{1200};
     client agent(view(base), options);
     const auto first = agent.get("/");
     const auto second = agent.get("/");
@@ -298,33 +305,36 @@ TEST_CASE("HTTP client reuses a socket and closes idle and close-delimited socke
 }
 
 TEST_CASE("HTTP server idle expiry frees a connection and concurrent handlers share one client", "[http-backend]") {
-    concurrency::mutex mutex;
-    concurrency::condition_variable changed;
+    using namespace rainy::networking::http;
+
+    rainy::foundation::concurrency::mutex mutex;
+    rainy::foundation::concurrency::condition_variable changed;
     int entered = 0;
     server_options configuration;
-    configuration.idle_timeout = 200ms;
+    configuration.idle_timeout = std::chrono::milliseconds{200};
     running_server server(configuration);
     server.service.get("/", [&](const request &) {
-        concurrency::unique_lock lock(mutex);
+        rainy::foundation::concurrency::unique_lock lock(mutex);
         ++entered;
         changed.notify_all();
-        if (!changed.wait_for(lock, 2s, [&] { return entered >= 2; })) {
+        if (!changed.wait_for(lock, std::chrono::seconds{2}, [&] { return entered >= 2; })) {
             return response{http_code::internal_server_error};
         }
         return response{}.body("concurrent");
     });
     server.start();
 
-    io::io_context context;
+    rainy::foundation::io::io_context context;
     auto idle = server.connect(context);
     char byte{};
     std::error_code error;
-    CHECK(idle.read_some(io::mutable_buffer{&byte, 1}, error) == 0);
+    CHECK(idle.read_some(rainy::foundation::io::mutable_buffer{&byte, 1}, error) == 0);
     CHECK_FALSE(error);
 
     client agent(view(server.url()));
     result left{std::make_error_code(std::errc::operation_in_progress)};
-    concurrency::thread other(concurrency::thread::policy::auto_join, [&] { left = agent.get("/"); });
+    rainy::foundation::concurrency::thread other(rainy::foundation::concurrency::thread::policy::auto_join,
+                                                 [&] { left = agent.get("/"); });
     const auto right = agent.get("/");
     other.join();
     REQUIRE(left);
@@ -335,10 +345,10 @@ TEST_CASE("HTTP server idle expiry frees a connection and concurrent handlers sh
 
 #if RAINY_HAS_OPENSSL
 namespace {
-    core::text::string fixture_path(core::text::string_view filename) {
-        const core::text::string_view source = __FILE__;
+    rainy::core::text::string fixture_path(rainy::core::text::string_view filename) {
+        const rainy::core::text::string_view source = __FILE__;
         const auto separator = source.find_last_of("/\\");
-        core::text::string path(source.substr(0, separator + 1));
+        rainy::core::text::string path(source.substr(0, separator + 1));
         path += "fixtures/";
         path.append(filename.data(), filename.size());
         return path;
@@ -346,6 +356,8 @@ namespace {
 }
 
 TEST_CASE("HTTPS verifies identity and exchanges a chunked request", "[http-backend]") {
+    using namespace rainy::networking::http;
+
     server_options options;
     server_tls_options tls;
     tls.certificate_chain_file = fixture_path("localhost-cert.pem");
@@ -382,16 +394,18 @@ TEST_CASE("HTTPS verifies identity and exchanges a chunked request", "[http-back
 #endif
 
 TEST_CASE("HTTP shutdown interrupts the connection when its handler exceeds the grace period", "[http-backend]") {
-    concurrency::mutex mutex;
-    concurrency::condition_variable changed;
+    using namespace rainy::networking::http;
+
+    rainy::foundation::concurrency::mutex mutex;
+    rainy::foundation::concurrency::condition_variable changed;
     bool entered = false;
     bool release = false;
     bool finished = false;
     server_options configuration;
-    configuration.shutdown_timeout = 50ms;
+    configuration.shutdown_timeout = std::chrono::milliseconds{50};
     running_server server(configuration);
     server.service.get("/", [&](const request &) {
-        concurrency::unique_lock lock(mutex);
+        rainy::foundation::concurrency::unique_lock lock(mutex);
         entered = true;
         changed.notify_all();
         changed.wait(lock, [&] { return release; });
@@ -401,15 +415,16 @@ TEST_CASE("HTTP shutdown interrupts the connection when its handler exceeds the 
     });
     server.start();
     client_options options;
-    options.timeout = 2s;
+    options.timeout = std::chrono::seconds{2};
     client agent(view(server.url()), options);
     result reply{std::make_error_code(std::errc::operation_in_progress)};
-    concurrency::thread requester(concurrency::thread::policy::auto_join, [&] { reply = agent.get("/"); });
+    rainy::foundation::concurrency::thread requester(rainy::foundation::concurrency::thread::policy::auto_join,
+                                                     [&] { reply = agent.get("/"); });
 
     bool handler_started = false;
     {
-        concurrency::unique_lock lock(mutex);
-        handler_started = changed.wait_for(lock, 1s, [&] { return entered; });
+        rainy::foundation::concurrency::unique_lock lock(mutex);
+        handler_started = changed.wait_for(lock, std::chrono::seconds{1}, [&] { return entered; });
     }
     server.service.stop();
     server.worker.join();
@@ -417,10 +432,10 @@ TEST_CASE("HTTP shutdown interrupts the connection when its handler exceeds the 
 
     bool handler_finished = false;
     {
-        concurrency::unique_lock lock(mutex);
+        rainy::foundation::concurrency::unique_lock lock(mutex);
         release = true;
         changed.notify_all();
-        handler_finished = changed.wait_for(lock, 1s, [&] { return finished; });
+        handler_finished = changed.wait_for(lock, std::chrono::seconds{1}, [&] { return finished; });
     }
     CHECK(handler_started);
     CHECK(handler_finished);

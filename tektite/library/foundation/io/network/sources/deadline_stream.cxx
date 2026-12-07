@@ -29,8 +29,6 @@
 
 namespace rainy::foundation::io::net::implements {
     namespace {
-        namespace concurrency = foundation::concurrency;
-        using namespace std::chrono_literals;
 
 #if defined(_WIN32)
         using socket_length = int;
@@ -126,9 +124,11 @@ namespace rainy::foundation::io::net::implements {
                 }
                 auto timeout = limit == deadline::max() ? std::chrono::milliseconds(INT_MAX)
                                                         : std::chrono::ceil<std::chrono::milliseconds>(limit - clock::now());
-                timeout = (core::algorithm::min) (timeout, cancel ? 20ms : std::chrono::milliseconds(INT_MAX));
+                timeout =
+                    (core::algorithm::min) (timeout, cancel ? std::chrono::milliseconds{20} : std::chrono::milliseconds(INT_MAX));
                 poll_fd fd{socket, events, 0};
-                const int result = poll_socket(fd, static_cast<int>((core::algorithm::max) (timeout, 0ms).count()));
+                const int result =
+                    poll_socket(fd, static_cast<int>((core::algorithm::max) (timeout, std::chrono::milliseconds{0}).count()));
                 if (result > 0) {
                     return check(limit, cancel);
                 }
@@ -160,8 +160,8 @@ namespace rainy::foundation::io::net::implements {
         }
 
         struct lookup {
-            concurrency::mutex mutex;
-            concurrency::condition_variable ready;
+            foundation::concurrency::mutex mutex;
+            foundation::concurrency::condition_variable ready;
             address_list addresses;
             bool done{false};
         };
@@ -186,14 +186,14 @@ namespace rainy::foundation::io::net::implements {
             bool started = false;
             try {
                 auto state = core::memory::make_shared<lookup>();
-                concurrency::thread worker(concurrency::thread::policy::auto_detach, [state, host, port] {
+                foundation::concurrency::thread worker(foundation::concurrency::thread::policy::auto_detach, [state, host, port] {
                     address_list addresses;
                     try {
                         addresses = resolve(host, port, 0);
                     } catch (...) {
                     }
                     {
-                        concurrency::unique_lock lock(state->mutex);
+                        foundation::concurrency::unique_lock lock(state->mutex);
                         state->addresses = utility::move(addresses);
                         state->done = true;
                     }
@@ -201,7 +201,7 @@ namespace rainy::foundation::io::net::implements {
                     outstanding.fetch_sub(1);
                 });
                 started = true;
-                concurrency::unique_lock lock(state->mutex);
+                foundation::concurrency::unique_lock lock(state->mutex);
                 if (limit == deadline::max()) {
                     state->ready.wait(lock, [&] { return state->done; });
                 } else if (!state->ready.wait_until(lock, limit, [&] { return state->done; })) {
@@ -354,6 +354,20 @@ namespace rainy::foundation::io::net::implements {
 
     bool deadline_stream::encrypted() const noexcept {
         return tls_ != nullptr;
+    }
+
+    core::text::string_view deadline_stream::negotiated_protocol() const noexcept {
+#if RAINY_HAS_OPENSSL
+        if (tls_) {
+            const unsigned char *selected = nullptr;
+            unsigned int length = 0;
+            SSL_get0_alpn_selected(static_cast<SSL *>(tls_), &selected, &length);
+            if (length != 0) {
+                return {reinterpret_cast<const char *>(selected), length};
+            }
+        }
+#endif
+        return {};
     }
 
     bool deadline_stream::readable() const noexcept {

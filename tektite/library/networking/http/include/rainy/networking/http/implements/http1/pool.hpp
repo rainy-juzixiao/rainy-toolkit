@@ -18,7 +18,7 @@ namespace rainy::networking::http::http1 {
 
         class reservation {
         public:
-            reservation(connection_pool &pool, const origin &key, deadline limit, std::error_code &error);
+            reservation(connection_pool &pool, const origin &key, implements::deadline limit, std::error_code &error);
             ~reservation();
             reservation(const reservation &) = delete;
             reservation &operator=(const reservation &) = delete;
@@ -36,7 +36,7 @@ namespace rainy::networking::http::http1 {
     private:
         struct entry {
             origin key;
-            deadline expires;
+            implements::deadline expires;
             core::memory::nebula_ptr<connection> stream;
         };
 
@@ -45,9 +45,9 @@ namespace rainy::networking::http::http1 {
             std::size_t count;
         };
 
-        bool acquire(const origin &key, deadline limit);
+        bool acquire(const origin &key, implements::deadline limit);
         void release(const origin &key) noexcept;
-        void prune(deadline now);
+        void prune(implements::deadline now);
         void reap();
 
         foundation::concurrency::mutex mutex_;

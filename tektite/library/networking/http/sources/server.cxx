@@ -1,12 +1,11 @@
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
-#include <rainy/networking/http/server.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/server.hpp>
 
 namespace rainy::networking::http {
     namespace {
-        namespace concurrency = foundation::concurrency;
 
         struct route_entry {
             core::text::string method;
@@ -121,10 +120,10 @@ namespace rainy::networking::http {
     }
 
     struct server::state {
-        explicit state(server_options options) : backend(http1::make_server_backend(utility::move(options), error)) {
+        explicit state(server_options options) : backend(implements::protocols().make_server(options, error)) {
         }
 
-        concurrency::mutex mutex;
+        foundation::concurrency::mutex mutex;
         route_table routes;
         std::error_code error;
         core::memory::nebula_ptr<implements::server_backend> backend;
@@ -139,9 +138,9 @@ namespace rainy::networking::http {
 
     server &server::route(core::text::string_view method, core::text::string_view pattern, handler_type handler) {
         if (state_ && handler) {
-            concurrency::unique_lock lock(state_->mutex);
-            auto entry = core::memory::make_shared<route_entry>(route_entry{
-                core::text::string(method), core::text::string(pattern), utility::move(handler), has_parameter(pattern)});
+            foundation::concurrency::unique_lock lock(state_->mutex);
+            auto entry = core::memory::make_shared<route_entry>(
+                route_entry{core::text::string(method), core::text::string(pattern), utility::move(handler), has_parameter(pattern)});
             for (auto &registered: state_->routes) {
                 if (view(registered->method) == method && view(registered->pattern) == pattern) {
                     registered = utility::move(entry);
@@ -203,7 +202,7 @@ namespace rainy::networking::http {
         }
         route_table snapshot;
         {
-            concurrency::unique_lock lock(state_->mutex);
+            foundation::concurrency::unique_lock lock(state_->mutex);
             snapshot = state_->routes;
         }
         return state_->backend->serve([routes = utility::move(snapshot)](request &message) {

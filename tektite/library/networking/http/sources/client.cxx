@@ -22,7 +22,8 @@ namespace rainy::networking::http {
                 state_->base_error = std::make_error_code(std::errc::invalid_argument);
             }
         }
-        state_->backend = http1::make_client_backend(options);
+        std::error_code backend_error;
+        state_->backend = implements::protocols().make_client({}, {}, 0, options, backend_error);
         state_->options = utility::move(options);
     }
 
@@ -185,8 +186,8 @@ namespace rainy::networking::http {
         if (!state_ || !state_->backend) {
             return std::make_error_code(std::errc::protocol_not_supported);
         }
-        const auto limit = http1::after(state_->options.timeout);
-        if (message.version() != http_version::http_1_0 && message.version() != http_version::http_1_1) {
+        const auto limit = foundation::io::net::implements::after(state_->options.timeout);
+        if (message.version() == http_version::http_2 && state_->options.protocol == protocol_policy::http_1_1_only) {
             return std::make_error_code(std::errc::protocol_not_supported);
         }
 

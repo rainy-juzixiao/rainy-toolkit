@@ -42,6 +42,7 @@ namespace rainy::foundation::io::net::implements {
         bool readable() const noexcept;
         bool reusable() const noexcept;
         bool encrypted() const noexcept;
+        core::text::string_view negotiated_protocol() const noexcept;
         void interrupt() const noexcept;
         void close() noexcept;
         io_count read_some(mutable_buffer buffer, std::error_code &error) noexcept;
