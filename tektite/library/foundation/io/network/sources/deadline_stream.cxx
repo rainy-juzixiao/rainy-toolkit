@@ -122,7 +122,7 @@ namespace rainy::foundation::io::net::implements {
                 if (auto error = check(limit, cancel)) {
                     return error;
                 }
-                auto timeout = limit == deadline::max() ? std::chrono::milliseconds(INT_MAX)
+                auto timeout = limit == (deadline::max)() ? std::chrono::milliseconds(INT_MAX)
                                                         : std::chrono::ceil<std::chrono::milliseconds>(limit - clock::now());
                 timeout =
                     (core::algorithm::min) (timeout, cancel ? std::chrono::milliseconds{20} : std::chrono::milliseconds(INT_MAX));
@@ -202,7 +202,7 @@ namespace rainy::foundation::io::net::implements {
                 });
                 started = true;
                 foundation::concurrency::unique_lock lock(state->mutex);
-                if (limit == deadline::max()) {
+                if (limit == (deadline::max)()) {
                     state->ready.wait(lock, [&] { return state->done; });
                 } else if (!state->ready.wait_until(lock, limit, [&] { return state->done; })) {
                     lock.unlock();
@@ -302,8 +302,8 @@ namespace rainy::foundation::io::net::implements {
         if (duration <= std::chrono::milliseconds::zero()) {
             return now;
         }
-        if (duration >= std::chrono::duration_cast<std::chrono::milliseconds>(deadline::max() - now)) {
-            return deadline::max();
+        if (duration >= std::chrono::duration_cast<std::chrono::milliseconds>((deadline::max)() - now)) {
+            return (deadline::max)();
         }
         return now + duration;
     }
@@ -451,7 +451,15 @@ namespace rainy::foundation::io::net::implements {
                     return check_deadline();
                 }
                 if (retryable(socket_error())) {
+#if defined(_WIN32)
+                    // Leave time to try the next resolved address when an IPv6 connection never becomes ready.
+                    const auto attempt_limit = candidate->ai_next
+                                                   ? (core::algorithm::min)(limit_, clock::now() + std::chrono::milliseconds{250})
+                                                   : limit_;
+                    error = wait_socket(socket_, POLLOUT, attempt_limit, cancel_);
+#else
                     error = wait_socket(socket_, POLLOUT, limit_, cancel_);
+#endif
                     int status = 0;
                     socket_length size = sizeof(status);
                     if (!error && getsockopt(socket_, SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&status), &size) == 0 &&

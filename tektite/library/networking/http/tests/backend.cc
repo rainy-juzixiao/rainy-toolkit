@@ -304,6 +304,31 @@ TEST_CASE("HTTP client reuses a socket and closes idle and close-delimited socke
     CHECK(third->body() == "last");
 }
 
+TEST_CASE("HTTP server binds localhost on Windows", "[http-backend]") {
+    using namespace rainy::networking::http;
+
+    server service;
+    service.get("/", [](const request &) { return response{}.body("ok"); });
+    REQUIRE_FALSE(service.bind({"localhost", 0}));
+    const auto port = service.local_address().port;
+    REQUIRE(port != 0);
+    rainy::foundation::concurrency::thread worker([&] { service.serve(); });
+
+    char digits[5];
+    const auto converted = rainy::core::text::to_chars(digits, digits + sizeof(digits), port);
+    rainy::core::text::string base = "http://localhost:";
+    base.append(digits, static_cast<std::size_t>(converted.ptr - digits));
+    client_options options;
+    options.timeout = std::chrono::milliseconds{1200};
+    client agent(view(base), options);
+    const auto reply = agent.get("/");
+    service.stop();
+    worker.join();
+
+    REQUIRE(reply);
+    CHECK(reply->body() == "ok");
+}
+
 TEST_CASE("HTTP server idle expiry frees a connection and concurrent handlers share one client", "[http-backend]") {
     using namespace rainy::networking::http;
 
