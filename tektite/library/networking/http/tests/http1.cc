@@ -13,9 +13,28 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/http1/core.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+
+TEST_CASE("HTTP/1 reader releases pre-read bytes after an upgrade") {
+    rainy::networking::http::http1::connection stream;
+    constexpr rainy::core::text::string_view header = "HTTP/1.1 101 Switching Protocols\r\n\r\n";
+    constexpr char next_protocol_bytes[] = "\x81\x02\0!";
+    rainy::core::text::string wire(header);
+    wire.append(next_protocol_bytes, sizeof(next_protocol_bytes) - 1);
+
+    std::error_code error;
+    const auto head = stream.input.head(stream, error, 1024, wire);
+    REQUIRE_FALSE(error);
+    CHECK(rainy::core::text::string_view{head} == header);
+    CHECK(stream.input.buffered());
+    const auto released = stream.input.release_buffered();
+    CHECK(released == rainy::core::text::string(next_protocol_bytes, sizeof(next_protocol_bytes) - 1));
+    CHECK_FALSE(stream.input.buffered());
+    CHECK(stream.input.release_buffered().empty());
+}
 
 TEST_CASE("http1 request encoding") {
     using namespace rainy::networking::http;

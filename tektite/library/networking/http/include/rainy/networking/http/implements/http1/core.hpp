@@ -44,6 +44,11 @@ namespace rainy::networking::http::http1 {
         core::text::string until_eof(http1::tls_stream &stream, std::error_code &error);
 
         bool buffered() const noexcept { return !pending_.empty(); }
+        core::text::string release_buffered() noexcept {
+            core::text::string pending;
+            pending.swap(pending_);
+            return pending;
+        }
         core::text::string head(connection &stream, std::error_code &error, std::size_t limit,
                                 core::text::string_view prefix = {});
         core::text::string line(connection &stream, std::error_code &error);
