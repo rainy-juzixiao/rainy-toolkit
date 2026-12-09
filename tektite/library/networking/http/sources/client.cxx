@@ -1,3 +1,4 @@
+#include <rainy/core/mechanism/pattern_matching.hpp>
 #include <rainy/networking/http/client.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
 
@@ -130,9 +131,13 @@ namespace rainy::networking::http {
                    left.host().to_lower_copy() == right.host().to_lower_copy();
         }
 
-        bool redirect_with_get(http_code status, const core::text::string &method) {
-            return (status == http_code::see_other && method != "HEAD") ||
-                   ((status == http_code::moved_permanently || status == http_code::found) && method == "POST");
+        bool redirect_with_get(http_code status, core::text::string_view method) {
+            using namespace rainy::core::mechanism::pattern_matching;
+
+            return match(status, method)(
+                (pattern | ds(http_code::see_other, not_("HEAD"))) = [] { return true; },
+                (pattern | ds(or_(http_code::moved_permanently, http_code::found), "POST")) = [] { return true; },
+                (pattern | _) = [] { return false; });
         }
 
         bool is_redirect(http_code status) {
