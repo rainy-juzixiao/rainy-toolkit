@@ -14,10 +14,12 @@
  * limitations under the License.
  */
 #include <catch2/catch_test_macros.hpp>
+#include <rainy/core/concurrency/atomic.hpp>
 #include <rainy/core/text/charconv.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/foundation/io/buffer.hpp>
+#include <rainy/foundation/io/network/implements/deadline_stream.hpp>
 #include <rainy/networking/http/client.hpp>
 #include <rainy/networking/http/implements/http1/core.hpp>
 #include <rainy/networking/http/server.hpp>
@@ -397,16 +399,23 @@ namespace {
         path.append(filename.data(), filename.size());
         return path;
     }
+
+    rainy::networking::http::server_tls_options tls_fixture_identity() {
+        return {fixture_path("localhost-cert.pem"), fixture_path("localhost-test-key.pem")};
+    }
+
+    std::error_code tls_failure() {
+        using rainy::foundation::io::net::implements::make_error_code;
+        using rainy::foundation::io::net::implements::transport_error;
+        return make_error_code(transport_error::tls_failure);
+    }
 }
 
 TEST_CASE("HTTPS verifies identity and exchanges a chunked request", "[http-backend]") {
     using namespace rainy::networking::http;
 
     server_options options;
-    server_tls_options tls;
-    tls.certificate_chain_file = fixture_path("localhost-cert.pem");
-    tls.private_key_file = fixture_path("localhost-test-key.pem");
-    options.tls = rainy::utility::move(tls);
+    options.tls = tls_fixture_identity();
     running_server server(options);
     server.service.get("/", [](const request &message) { return response{}.body(view(message.target().scheme())); });
     server.service.post("/", [](const request &message) { return response{}.body(view(message.body())); });
@@ -434,6 +443,152 @@ TEST_CASE("HTTPS verifies identity and exchanges a chunked request", "[http-back
     const auto plain = server.url();
     client plain_agent(view(plain));
     CHECK_FALSE(plain_agent.get("/"));
+}
+
+TEST_CASE("HTTPS client verifies certificate trust and host identity independently", "[client-tls]") {
+    using namespace rainy::networking::http;
+
+    server_options server_config;
+    server_config.tls = tls_fixture_identity();
+    running_server fixture(server_config);
+    fixture.service.get("/", [](const request &) { return response{}.body("secure"); });
+    fixture.start();
+
+    client_options config;
+    config.timeout = std::chrono::seconds{2};
+    config.tls.ca_file = server_config.tls->certificate_chain_file;
+    config.tls.server_name = "localhost";
+    bool expect_success = true;
+    SECTION("A trusted certificate matches the configured name") {
+        CHECK(config.tls.verify_peer);
+        CHECK(config.tls.verify_hostname);
+    }
+    SECTION("Without a name override a DNS certificate does not match the URL IP") {
+        config.tls.server_name.clear();
+        expect_success = false;
+    }
+    SECTION("Disabling peer verification still rejects a hostname mismatch") {
+        config.tls.verify_peer = false;
+        config.tls.server_name = "wrong.example";
+        expect_success = false;
+    }
+    SECTION("Disabling hostname verification still rejects an untrusted certificate") {
+        config.tls.verify_hostname = false;
+        config.tls.ca_file.clear();
+        expect_success = false;
+    }
+    SECTION("A trusted certificate is accepted with hostname verification disabled") {
+        config.tls.verify_hostname = false;
+        config.tls.server_name.clear();
+    }
+    SECTION("An unreadable CA file fails even with a matching hostname") {
+        config.tls.ca_file = fixture_path("nonexistent-ca.pem");
+        expect_success = false;
+    }
+
+    const auto url = fixture.url("https");
+    for (const auto policy: {protocol_policy::http_1_1_only, protocol_policy::automatic}) {
+        CAPTURE(static_cast<int>(policy));
+        config.protocol = policy;
+        client agent(view(url), config);
+        const auto reply = agent.get("/");
+        if (expect_success) {
+            REQUIRE(reply);
+            CHECK(reply->body() == "secure");
+            CHECK(reply->version() == (policy == protocol_policy::automatic ? http_version::http_2 : http_version::http_1_1));
+        } else {
+            CHECK_FALSE(reply);
+            CHECK(reply.error() == tls_failure());
+        }
+    }
+}
+
+TEST_CASE("HTTPS client loads an optional identity as a certificate and key pair", "[client-tls]") {
+    using namespace rainy::networking::http;
+
+    server_options server_config;
+    server_config.tls = tls_fixture_identity();
+    server_config.tls->ca_file = server_config.tls->certificate_chain_file;
+    server_config.tls->require_client_certificate = true;
+    running_server fixture(server_config);
+    fixture.service.post("/echo", [](const request &message) { return response{}.body(view(message.body())); });
+    fixture.start();
+
+    client_options config;
+    config.timeout = std::chrono::seconds{2};
+    config.tls.ca_file = server_config.tls->certificate_chain_file;
+    config.tls.server_name = "localhost";
+    config.tls.client_certificate_file = server_config.tls->certificate_chain_file;
+    config.tls.client_private_key_file = server_config.tls->private_key_file;
+    bool expect_success = true;
+    SECTION("A complete identity is sent to the peer") {
+        CHECK_FALSE(config.tls.client_certificate_file.empty());
+        CHECK_FALSE(config.tls.client_private_key_file.empty());
+    }
+    SECTION("A certificate without its key fails") {
+        config.tls.client_private_key_file.clear();
+        expect_success = false;
+    }
+    SECTION("A key without its certificate fails") {
+        config.tls.client_certificate_file.clear();
+        expect_success = false;
+    }
+    SECTION("A certificate file cannot be used as a private key") {
+        config.tls.client_private_key_file = config.tls.client_certificate_file;
+        expect_success = false;
+    }
+
+    const auto url = fixture.url("https");
+    for (const auto policy: {protocol_policy::http_1_1_only, protocol_policy::http_2_only}) {
+        CAPTURE(static_cast<int>(policy));
+        config.protocol = policy;
+        client agent(view(url), config);
+        const auto reply = agent.post("/echo", "authenticated");
+        if (expect_success) {
+            REQUIRE(reply);
+            CHECK(reply->body() == "authenticated");
+            CHECK(reply->version() == (policy == protocol_policy::http_2_only ? http_version::http_2 : http_version::http_1_1));
+        } else {
+            CHECK_FALSE(reply);
+            CHECK(reply.error() == tls_failure());
+        }
+    }
+}
+
+TEST_CASE("HTTPS client does not retry a failed handshake in plaintext", "[client-tls]") {
+    using namespace rainy::networking::http;
+
+    rainy::core::concurrency::atomic<unsigned> requests{0};
+    server_options server_config;
+    server_config.request_timeout = std::chrono::milliseconds{250};
+    running_server fixture(server_config);
+    fixture.service.get("/", [&](const request &) {
+        requests.fetch_add(1);
+        return response{}.body("plain");
+    });
+    fixture.start();
+
+    client_options config;
+    config.timeout = std::chrono::seconds{2};
+    config.tls.ca_file = tls_fixture_identity().certificate_chain_file;
+    config.tls.server_name = "localhost";
+    const auto secure = fixture.url("https");
+    for (const auto policy: {protocol_policy::http_1_1_only, protocol_policy::automatic}) {
+        CAPTURE(static_cast<int>(policy));
+        config.protocol = policy;
+        client agent(view(secure), config);
+        const auto reply = agent.get("/");
+        CHECK_FALSE(reply);
+        CHECK(reply.error() == tls_failure());
+    }
+    CHECK(requests.load() == 0);
+
+    const auto plain = fixture.url();
+    client cleartext(view(plain), config);
+    const auto reply = cleartext.get("/");
+    REQUIRE(reply);
+    CHECK(reply->body() == "plain");
+    CHECK(requests.load() == 1);
 }
 #endif
 
