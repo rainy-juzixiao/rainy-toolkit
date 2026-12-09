@@ -1,7 +1,6 @@
 #ifndef RAINY_NETWORKING_HTTP_HTTP2_HPACK_HUFFMAN_HPP
 #define RAINY_NETWORKING_HTTP_HTTP2_HPACK_HUFFMAN_HPP
 
-#include <cstdint>
 #include <rainy/core/text/string.hpp>
 #include <rainy/core/text/string_view.hpp>
 

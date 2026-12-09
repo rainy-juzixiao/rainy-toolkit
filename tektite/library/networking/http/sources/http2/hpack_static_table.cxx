@@ -66,14 +66,14 @@ namespace rainy::networking::http::http2 {
             {"via", ""},
             {"www-authenticate", ""},
         };
-        static_assert(sizeof(static_table) / sizeof(static_table[0]) == hpack_static_size);
+        static_assert(std::size(static_table) == hpack_static_size);
     }
 
-    const hpack_field *hpack_static_field(std::size_t index) noexcept {
+    const hpack_field *hpack_static_field(const std::size_t index) noexcept {
         return index != 0 && index <= hpack_static_size ? &static_table[index - 1] : nullptr;
     }
 
-    hpack_field hpack_table::at(std::size_t index) const noexcept {
+    hpack_field hpack_table::at(const std::size_t index) const noexcept {
         if (index <= hpack_static_size) {
             const auto *entry = hpack_static_field(index);
             return entry ? *entry : hpack_field{};
@@ -82,8 +82,8 @@ namespace rainy::networking::http::http2 {
         if (offset > entries_.size()) {
             return {};
         }
-        const auto &entry = entries_[entries_.size() - offset];
-        return {entry.name, entry.value};
+        const auto &[name, value] = entries_[entries_.size() - offset];
+        return {name, value};
     }
 
     std::size_t hpack_table::size() const noexcept {
@@ -94,17 +94,9 @@ namespace rainy::networking::http::http2 {
         return capacity_;
     }
 
-    void hpack_table::set_capacity(std::size_t value) noexcept {
+    void hpack_table::set_capacity(const std::size_t value) noexcept {
         capacity_ = value;
         evict(value);
-    }
-
-    void hpack_table::evict(std::size_t available) noexcept {
-        while (bytes_ > available) {
-            const auto &entry = entries_.front();
-            bytes_ -= entry.name.size() + entry.value.size() + 32;
-            entries_.erase(entries_.begin());
-        }
     }
 
     void hpack_table::insert(header_field field) {
@@ -116,5 +108,13 @@ namespace rainy::networking::http::http2 {
         evict(capacity_ - size);
         entries_.push_back(utility::move(field));
         bytes_ += size;
+    }
+
+    void hpack_table::evict(const std::size_t available) noexcept {
+        while (bytes_ > available) {
+            const auto &[name, value] = entries_.front();
+            bytes_ -= name.size() + value.size() + 32;
+            entries_.erase(entries_.begin());
+        }
     }
 }

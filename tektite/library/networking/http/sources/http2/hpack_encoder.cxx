@@ -2,7 +2,7 @@
 
 namespace rainy::networking::http::http2 {
     namespace {
-        void append_string(core::text::string &output, core::text::string_view value) {
+        void append_string(core::text::string &output, const core::text::string_view value) {
             hpack_encode_integer(output, value.size(), 7);
             if (!value.empty()) {
                 output.append(value.data(), value.size());
@@ -10,7 +10,7 @@ namespace rainy::networking::http::http2 {
         }
     }
 
-    void hpack_encode_integer(core::text::string &output, std::size_t value, unsigned prefix, unsigned flags) {
+    void hpack_encode_integer(core::text::string &output, std::size_t value, const unsigned prefix, const unsigned flags) {
         if (prefix == 0 || prefix > 8) {
             return;
         }
@@ -51,8 +51,8 @@ namespace rainy::networking::http::http2 {
             hpack_encode_integer(output, capacity_, 5, 0x20);
             update_ = false;
         }
-        for (const auto &field: fields) {
-            auto name = field.name;
+        for (const auto &[name_, value]: fields) {
+            auto name = name_;
             for (auto &ch: name) {
                 if (ch >= 'A' && ch <= 'Z') {
                     ch = static_cast<char>(ch + ('a' - 'A'));
@@ -63,12 +63,11 @@ namespace rainy::networking::http::http2 {
             std::size_t name_index = 0;
             std::size_t exact_index = 0;
             for (std::size_t i = 1; i <= table_.size(); ++i) {
-                const auto entry = table_.at(i);
-                if (entry.name == core::text::string_view{name}) {
+                if (const auto [entry_name, entry_value] = table_.at(i); entry_name == core::text::string_view{name}) {
                     if (name_index == 0) {
                         name_index = i;
                     }
-                    if (entry.value == core::text::string_view{field.value}) {
+                    if (entry_value == core::text::string_view{value}) {
                         exact_index = i;
                         break;
                     }
@@ -79,14 +78,14 @@ namespace rainy::networking::http::http2 {
                 continue;
             }
             const bool index =
-                !sensitive && capacity_ >= 32 && name.size() <= capacity_ - 32 && field.value.size() <= capacity_ - 32 - name.size();
+                !sensitive && capacity_ >= 32 && name.size() <= capacity_ - 32 && value.size() <= capacity_ - 32 - name.size();
             hpack_encode_integer(output, name_index, index ? 6u : 4u, index ? 0x40u : (sensitive ? 0x10u : 0u));
             if (name_index == 0) {
                 append_string(output, name);
             }
-            append_string(output, field.value);
+            append_string(output, value);
             if (index) {
-                table_.insert({utility::move(name), field.value});
+                table_.insert({utility::move(name), value}); // NOLINT
             }
         }
         return output;

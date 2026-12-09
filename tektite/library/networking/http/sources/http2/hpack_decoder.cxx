@@ -26,7 +26,7 @@ namespace rainy::networking::http::http2 {
         }
     }
 
-    bool hpack_decode_integer(core::text::string_view &input, unsigned prefix, std::size_t &value) noexcept {
+    bool hpack_decode_integer(core::text::string_view &input, const unsigned prefix, std::size_t &value) noexcept {
         if (input.empty() || prefix == 0 || prefix > 8) {
             return false;
         }
@@ -51,11 +51,11 @@ namespace rainy::networking::http::http2 {
         return false;
     }
 
-    void hpack_decoder::table_size_limit(std::size_t value) noexcept {
+    void hpack_decoder::table_size_limit(const std::size_t value) noexcept {
         allowed_capacity_ = value;
     }
 
-    hpack_result hpack_decoder::decode(core::text::string_view encoded, header_fields &fields, std::size_t limit) {
+    hpack_result hpack_decoder::decode(core::text::string_view encoded, header_fields &fields, const std::size_t limit) {
         header_fields decoded;
         bool allow_update = true;
         bool oversized = false;
@@ -87,10 +87,10 @@ namespace rainy::networking::http::http2 {
                 if (index == 0 || index > table_.size()) {
                     return hpack_result::compression_error;
                 }
-                const auto entry = table_.at(index);
-                field.name = core::text::string{entry.name};
+                const auto [name, value] = table_.at(index);
+                field.name = core::text::string{name};
                 if (indexed) {
-                    field.value = core::text::string{entry.value};
+                    field.value = core::text::string{value};
                 }
             } else if (!read_string(encoded, field.name, 1024u * 1024u)) {
                 return hpack_result::compression_error;
@@ -102,8 +102,8 @@ namespace rainy::networking::http::http2 {
             if (insert) {
                 table_.insert(field);
             }
-            const auto remaining = limit - used;
-            if (remaining < 32 || field.name.size() > remaining - 32 || field.value.size() > remaining - 32 - field.name.size()) {
+            if (const auto remaining = limit - used;
+                remaining < 32 || field.name.size() > remaining - 32 || field.value.size() > remaining - 32 - field.name.size()) {
                 oversized = true;
             } else if (!oversized) {
                 used += field.name.size() + field.value.size() + 32;

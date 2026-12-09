@@ -8,6 +8,7 @@ namespace rainy::networking::http::http2 {
         };
 
         // RFC 7541, Appendix B. The final entry is the end-of-string symbol.
+        // NOLINTBEGIN
         constexpr codeword codes[] = {
             {0x1ff8, 13},    {0x7fffd8, 23},   {0xfffffe2, 28}, {0xfffffe3, 28},  {0xfffffe4, 28},  {0xfffffe5, 28}, {0xfffffe6, 28},
             {0xfffffe7, 28}, {0xfffffe8, 28},  {0xffffea, 24},  {0x3ffffffc, 30}, {0xfffffe9, 28},  {0xfffffea, 28}, {0x3ffffffd, 30},
@@ -47,7 +48,9 @@ namespace rainy::networking::http::http2 {
             {0x7ffffe8, 27}, {0x7ffffe9, 27},  {0x7ffffea, 27}, {0x7ffffeb, 27},  {0xffffffe, 28},  {0x7ffffec, 27}, {0x7ffffed, 27},
             {0x7ffffee, 27}, {0x7ffffef, 27},  {0x7fffff0, 27}, {0x3ffffee, 26},  {0x3fffffff, 30},
         };
-        static_assert(sizeof(codes) / sizeof(codes[0]) == 257);
+        // NOLINTEND
+
+        static_assert(std::size(codes) == 257);
 
         struct node {
             int child[2]{-1, -1};
@@ -60,10 +63,10 @@ namespace rainy::networking::http::http2 {
             constexpr decoding_tree() {
                 int next = 1;
                 for (int symbol = 0; symbol < 257; ++symbol) {
-                    const auto code = codes[symbol];
+                    const auto [value, length] = codes[symbol];
                     int current = 0;
-                    for (auto remaining = code.length; remaining != 0; --remaining) {
-                        const auto bit = (code.value >> (remaining - 1)) & 1u;
+                    for (auto remaining = length; remaining != 0; --remaining) {
+                        const auto bit = (value >> (remaining - 1)) & 1u;
                         auto &child = nodes[current].child[bit];
                         if (child == -1) {
                             child = next++;
@@ -78,14 +81,14 @@ namespace rainy::networking::http::http2 {
         constexpr decoding_tree tree;
     }
 
-    core::text::string hpack_huffman_encode(core::text::string_view input) {
+    core::text::string hpack_huffman_encode(const core::text::string_view input) {
         core::text::string output;
         std::uint64_t bits = 0;
         unsigned remaining = 0;
         for (const auto byte: input) {
-            const auto code = codes[static_cast<unsigned char>(byte)];
-            bits = (bits << code.length) | code.value;
-            remaining += code.length;
+            const auto [value, length] = codes[static_cast<unsigned char>(byte)];
+            bits = (bits << length) | value;
+            remaining += length;
             while (remaining >= 8) {
                 remaining -= 8;
                 output += static_cast<char>((bits >> remaining) & 0xffu);
@@ -99,7 +102,7 @@ namespace rainy::networking::http::http2 {
         return output;
     }
 
-    bool hpack_huffman_decode(core::text::string_view input, core::text::string &output, std::size_t limit) {
+    bool hpack_huffman_decode(const core::text::string_view input, core::text::string &output, const std::size_t limit) {
         core::text::string decoded;
         int current = 0;
         unsigned trailing = 0;
@@ -113,8 +116,7 @@ namespace rainy::networking::http::http2 {
                 }
                 ++trailing;
                 eos_prefix = eos_prefix && bit != 0;
-                const auto symbol = tree.nodes[current].symbol;
-                if (symbol >= 0) {
+                if (const auto symbol = tree.nodes[current].symbol; symbol >= 0) {
                     if (symbol == 256 || decoded.size() == limit) {
                         return false;
                     }

@@ -96,6 +96,26 @@ TEST_CASE("HPACK RFC 7541 Appendix C request and response sequences") {
     }
 }
 
+TEST_CASE("HPACK encodes response fields using the matching header name and value") {
+    using rainy::networking::http::header_fields;
+    using rainy::networking::http::http2::hpack_decoder;
+    using rainy::networking::http::http2::hpack_encoder;
+    using rainy::networking::http::http2::hpack_result;
+
+    hpack_encoder encoder;
+    CHECK(encoder.encode({{":status", "200"}}) == from_hex("88"));
+
+    hpack_decoder decoder;
+    header_fields decoded;
+    const auto block = encoder.encode({{":status", "201"}, {"Content-Type", "text/plain"}});
+    REQUIRE(decoder.decode(block, decoded, 1024) == hpack_result::success);
+    REQUIRE(decoded.size() == 2);
+    CHECK(decoded[0].name == ":status");
+    CHECK(decoded[0].value == "201");
+    CHECK(decoded[1].name == "content-type");
+    CHECK(decoded[1].value == "text/plain");
+}
+
 TEST_CASE("HPACK validates Huffman termination, table eviction and index bounds") {
     using namespace rainy::networking::http::http2;
     using rainy::networking::http::header_fields;
