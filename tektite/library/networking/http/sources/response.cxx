@@ -13,18 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/response.hpp>
 
 namespace rainy::networking::http {
-    response::response(http_code status, http_version version) noexcept : status_{status}, version_{version} {
+    response::response(const http_code status, const http_version version) noexcept : status_{status}, version_{version} {
     }
 
-    response &response::status(http_code value) noexcept {
+    response &response::status(const http_code value) noexcept {
         status_ = value;
         return *this;
     }
 
-    response &response::version(http_version value) noexcept {
+    response &response::version(const http_version value) noexcept {
         version_ = value;
         return *this;
     }
@@ -34,14 +35,25 @@ namespace rainy::networking::http {
         return *this;
     }
 
-    response &response::header(core::text::string_view name, core::text::string_view value) {
-        headers_.push_back({core::text::string(name), core::text::string(value)});
+    response &response::header(const core::text::string_view name, const core::text::string_view value) {
+        headers_.push_back({core::text::string(name), core::text::string(value)}); // NOLINT
         return *this;
     }
 
-    response &response::body(core::text::string_view value) {
+    response &response::body(const core::text::string_view value) {
         string_type replacement{value.data() == nullptr ? "" : value.data(), value.size()};
         body_.swap(replacement);
+        return *this;
+    }
+
+    response &response::content_type(const core::text::string_view value) {
+        for (auto &field: headers_) {
+            if (implements::ascii_iequals(field.name, "Content-Type")) {
+                field.value = value;
+                return *this;
+            }
+        }
+        headers_.push_back({core::text::string("Content-Type"), core::text::string(value)}); // NOLINT
         return *this;
     }
 
@@ -53,10 +65,10 @@ namespace rainy::networking::http {
     }
 
     void response::swap(response &right) noexcept {
-        auto saved_status = status_;
+        const auto saved_status = status_;
         status_ = right.status_;
         right.status_ = saved_status;
-        auto saved_version = version_;
+        const auto saved_version = version_;
         version_ = right.version_;
         right.version_ = saved_version;
         headers_.swap(right.headers_);
@@ -77,6 +89,26 @@ namespace rainy::networking::http {
 
     const response::string_type &response::body() const noexcept {
         return body_;
+    }
+
+    response::string_type response::content_type() const noexcept {
+        for (const auto &[field_name, field_value]: headers_) {
+            if (implements::ascii_iequals(field_name, "Content-Type")) {
+                return field_value;
+            }
+        }
+        return {};
+    }
+
+    response response::ok(const core::text::string_view body, headers_type headers) noexcept {
+        response result{http_code::ok};
+        result.body(body);
+        result.headers_.swap(headers);
+        return result;
+    }
+
+    response response::error() noexcept {
+        return response{http_code::internal_server_error};
     }
 
     void swap(response &left, response &right) noexcept {

@@ -50,3 +50,28 @@ TEST_CASE("http2 response status") {
     REQUIRE(res.headers().empty());
     REQUIRE(res.body().empty());
 }
+
+TEST_CASE("http response factories and content type") {
+    using namespace rainy::networking::http;
+
+    const auto success = response::ok("hello", {{"Content-Type", "text/plain"}});
+    REQUIRE(success.status() == http_code::ok);
+    REQUIRE(success.body() == "hello");
+    REQUIRE(success.content_type() == "text/plain");
+
+    const auto failure = response::error();
+    REQUIRE(failure.status() == http_code::internal_server_error);
+    REQUIRE(failure.body().empty());
+    REQUIRE(failure.content_type().empty());
+
+    response res{http_code::ok};
+    res.content_type("text/html");
+    REQUIRE(res.content_type() == "text/html");
+    res.content_type("application/json"); // Replaces instead of appending.
+    REQUIRE(res.content_type() == "application/json");
+    REQUIRE(res.headers().size() == 1);
+
+    response via_header{http_code::ok};
+    via_header.header("content-type", "image/png");
+    REQUIRE(via_header.content_type() == "image/png");
+}
