@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <catch2/catch_test_macros.hpp>
+#include <rainy/core/platform.hpp>
 #include <rainy/core/text/charconv.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
@@ -22,7 +23,7 @@
 #include <rainy/networking/http/server.hpp>
 
 #if RAINY_HAS_OPENSSL
-#if defined(__linux__)
+#if RAINY_USING_LINUX
 #include <dirent.h>
 #endif
 
@@ -134,7 +135,7 @@ namespace {
         REQUIRE_FALSE(error);
     }
 
-#if defined(__linux__)
+#if RAINY_USING_LINUX
     std::size_t open_descriptors() {
         auto *directory = opendir("/proc/self/fd");
         REQUIRE(directory != nullptr);
@@ -365,7 +366,7 @@ TEST_CASE("TLS server closes repeated connections without retaining descriptors"
     running_server host(options);
     host.service.get("/", [](const request &) { return response{}.body("ok"); });
     rainy::foundation::io::net::ssl::context context(rainy::foundation::io::net::ssl::method::tls_client);
-#if defined(__linux__)
+#if RAINY_USING_LINUX
     const auto baseline = open_descriptors();
 #endif
     host.start();
@@ -379,7 +380,7 @@ TEST_CASE("TLS server closes repeated connections without retaining descriptors"
     }
     host.stop();
     CHECK_FALSE(host.error);
-#if defined(__linux__)
+#if RAINY_USING_LINUX
     CHECK(open_descriptors() <= baseline);
 #endif
 }

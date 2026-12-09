@@ -1,3 +1,4 @@
+#include <rainy/core/platform.hpp>
 #include <rainy/core/text/charconv.hpp>
 #include <rainy/foundation/io/network/implements/deadline_stream.hpp>
 
@@ -8,7 +9,7 @@
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
 
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
@@ -30,7 +31,7 @@
 namespace rainy::foundation::io::net::implements {
     namespace {
 
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
         using socket_length = int;
         using poll_fd = WSAPOLLFD;
 #else
@@ -39,7 +40,7 @@ namespace rainy::foundation::io::net::implements {
 #endif
 
         std::error_code initialize_sockets() noexcept {
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
             static const int status = [] {
                 WSADATA data{};
                 return WSAStartup(MAKEWORD(2, 2), &data);
@@ -51,7 +52,7 @@ namespace rainy::foundation::io::net::implements {
         }
 
         std::error_code socket_error() noexcept {
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
             switch (const int code = WSAGetLastError(); code) {
                 case WSAEWOULDBLOCK:
                     return std::make_error_code(std::errc::operation_would_block);
@@ -71,7 +72,7 @@ namespace rainy::foundation::io::net::implements {
             if (socket == invalid_socket_value) {
                 return;
             }
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
             closesocket(socket);
 #else
             ::close(socket);
@@ -79,7 +80,7 @@ namespace rainy::foundation::io::net::implements {
         }
 
         bool set_nonblocking(native_socket_t socket) noexcept {
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
             unsigned long enabled = 1;
             return ioctlsocket(socket, FIONBIO, &enabled) == 0;
 #else
@@ -94,7 +95,7 @@ namespace rainy::foundation::io::net::implements {
         }
 
         int poll_socket(poll_fd &fd, int timeout) noexcept {
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
             return WSAPoll(&fd, 1, timeout);
 #else
             return ::poll(&fd, 1, timeout);
@@ -235,7 +236,7 @@ namespace rainy::foundation::io::net::implements {
         class suppress_sigpipe {
         public:
             suppress_sigpipe() noexcept {
-#if defined(__linux__)
+#if RAINY_USING_LINUX
                 sigemptyset(&signals_);
                 sigaddset(&signals_, SIGPIPE);
                 active_ = pthread_sigmask(SIG_BLOCK, &signals_, &old_) == 0;
@@ -247,7 +248,7 @@ namespace rainy::foundation::io::net::implements {
             }
 
             ~suppress_sigpipe() {
-#if defined(__linux__)
+#if RAINY_USING_LINUX
                 if (active_) {
                     if (!was_pending_) {
                         const timespec zero{};
@@ -259,7 +260,7 @@ namespace rainy::foundation::io::net::implements {
             }
 
         private:
-#if defined(__linux__)
+#if RAINY_USING_LINUX
             sigset_t signals_{};
             sigset_t old_{};
             bool active_{false};
@@ -407,7 +408,7 @@ namespace rainy::foundation::io::net::implements {
     }
 
     void deadline_stream::interrupt() const noexcept {
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
         ::shutdown(socket_, SD_BOTH);
 #else
         ::shutdown(socket_, SHUT_RDWR);
@@ -461,7 +462,7 @@ namespace rainy::foundation::io::net::implements {
                     return check_deadline();
                 }
                 if (retryable(socket_error())) {
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
                     // Leave time to try the next resolved address when an IPv6 connection never becomes ready.
                     const auto attempt_limit = candidate->ai_next
                                                    ? (core::algorithm::min)(limit_, clock::now() + std::chrono::milliseconds{250})
@@ -629,7 +630,7 @@ namespace rainy::foundation::io::net::implements {
                 continue;
             }
             const int enabled = 1;
-#if defined(_WIN32)
+#if RAINY_USING_WINDOWS
             setsockopt(socket_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&enabled), sizeof(enabled));
 #else
             setsockopt(socket_, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled));
