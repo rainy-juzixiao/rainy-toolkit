@@ -177,6 +177,10 @@ TEST_CASE("HTTP server bounds and classifies wire requests", "[http-backend]") {
                            rainy::core::text::string(128, 'x') + "\r\n\r\n";
     CHECK(send_head(view(oversized)) == http_code::request_header_fields_too_large);
     CHECK(send_head("CONNECT example.test:443 HTTP/1.1\r\nHost: example.test:443\r\n\r\n") == http_code::method_not_allowed);
+    CHECK(send_head("POST / HTTP/1.1\r\nHost: example.test\r\nContent-Type: text/plain\r\nContent-Length: 0\r\n\r\n") ==
+          http_code::ok);
+    CHECK(send_head("POST / HTTP/1.1\r\nHost: example.test\r\nContent-Length: 0\r\nExpect: unsupported\r\n\r\n") ==
+          http_code::expectation_failed);
 
     auto socket = server.connect(context);
     http1::reader reader;

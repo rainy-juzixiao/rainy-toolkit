@@ -42,6 +42,8 @@ TEST_CASE("http request") {
 
     req.headers({{"X-Trace", "first"}, {"X-Trace", "second"}});
     req.body("payload");
+    REQUIRE(req.header("x-trace") == "first");
+    REQUIRE(req.header("Expect").empty());
 
     request copy = req;
     REQUIRE(copy.headers().size() == 2);
