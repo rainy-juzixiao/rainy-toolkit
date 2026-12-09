@@ -1,5 +1,6 @@
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/text/charconv.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/implements/http1/core.hpp>
 
 namespace rainy::networking::http::implements {
@@ -29,7 +30,7 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    bool is_token(core::text::string_view value) noexcept {
+    bool is_token(const core::text::string_view value) noexcept {
         if (value.empty()) {
             return false;
         }
@@ -60,7 +61,7 @@ namespace rainy::networking::http::implements {
         });
     }
 
-    bool is_field_value(core::text::string_view value) noexcept {
+    bool is_field_value(const core::text::string_view value) noexcept {
         return core::algorithm::all_of(value.begin(), value.end(), [](const auto ch) {
             const auto octet = static_cast<unsigned char>(ch);
             return (octet >= 0x20 || octet == '\t') && octet != 0x7f;
@@ -161,15 +162,15 @@ namespace rainy::networking::http::http1 {
         bool has_length = false;
         bool chunked = false;
         const auto body_length = implements::decimal_string(message.body().size());
-        for (const auto &field: message.headers()) {
-            const auto name = field.name.to_lower_copy();
-            if (!implements::is_token(field.name) || !implements::is_field_value(field.value)) {
+        for (const auto &[name_, value]: message.headers()) {
+            const auto name = name_.to_lower_copy();
+            if (!implements::is_token(name) || !implements::is_field_value(value)) {
                 error = std::make_error_code(std::errc::invalid_argument);
                 return {};
             }
             if (name == "transfer-encoding") {
                 if (chunked || message.method() == "CONNECT" || message.version() != http_version::http_1_1 ||
-                    field.value.to_lower_copy() != "chunked") {
+                    value.to_lower_copy() != "chunked") {
                     error = std::make_error_code(std::errc::invalid_argument);
                     return {};
                 }
@@ -181,7 +182,7 @@ namespace rainy::networking::http::http1 {
                     return {};
                 }
                 seen_host = true;
-                if (field.value.to_lower_copy() != authority.to_lower_copy()) {
+                if (value.to_lower_copy() != authority.to_lower_copy()) {
                     if (form == request_target_form::absolute) {
                         continue;
                     }
@@ -191,15 +192,15 @@ namespace rainy::networking::http::http1 {
                 has_host = true;
             }
             if (name == "content-length") {
-                if (has_length || field.value != body_length.c_str()) {
+                if (has_length || value != body_length.c_str()) {
                     error = std::make_error_code(std::errc::invalid_argument);
                     return {};
                 }
                 has_length = true;
             }
-            wire += field.name;
+            wire += name_;
             wire += ": ";
-            wire += field.value;
+            wire += value;
             wire += "\r\n";
         }
         if (chunked && has_length) {
@@ -259,14 +260,14 @@ namespace rainy::networking::http::http1 {
         bool has_length = false;
         bool chunked = false;
         const auto body_length = implements::decimal_string(message.body().size());
-        for (const auto &field: message.headers()) {
-            const auto name = field.name.to_lower_copy();
-            if (!implements::is_token(field.name) || !implements::is_field_value(field.value)) {
+        for (const auto &[name_, value]: message.headers()) {
+            const auto name = name_.to_lower_copy();
+            if (!implements::is_token(name) || !implements::is_field_value(value)) {
                 error = std::make_error_code(std::errc::invalid_argument);
                 return {};
             }
             if (name == "transfer-encoding") {
-                if (chunked || message.version() != http_version::http_1_1 || field.value.to_lower_copy() != "chunked" ||
+                if (chunked || message.version() != http_version::http_1_1 || value.to_lower_copy() != "chunked" ||
                     status < 200 || status == 204 || status == 205 || tunnel) {
                     error = std::make_error_code(std::errc::invalid_argument);
                     return {};
@@ -274,9 +275,9 @@ namespace rainy::networking::http::http1 {
                 chunked = true;
             }
             if (name == "content-length") {
-                std::size_t declared_length{};
-                if (has_length || status < 200 || status == 204 || tunnel ||
-                    !implements::parse_decimal({field.value.data(), field.value.size()}, declared_length) ||
+                if (std::size_t declared_length{};
+                    has_length || status < 200 || status == 204 || tunnel ||
+                    !implements::parse_decimal({value.data(), value.size()}, declared_length) ||
                     ((!head_response && status != 304) && declared_length != message.body().size()) ||
                     ((head_response || status == 304) && !message.body().empty() && declared_length != message.body().size())) {
                     error = std::make_error_code(std::errc::invalid_argument);
@@ -284,9 +285,9 @@ namespace rainy::networking::http::http1 {
                 }
                 has_length = true;
             }
-            wire += field.name;
+            wire += name_;
             wire += ": ";
-            wire += field.value;
+            wire += value;
             wire += "\r\n";
         }
         if (chunked && has_length) {

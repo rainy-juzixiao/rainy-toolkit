@@ -3,13 +3,13 @@
 #include <rainy/networking/http/request.hpp>
 
 namespace rainy::networking::http {
-    request_target &request_target::scheme(core::text::string_view value) {
+    request_target &request_target::scheme(const core::text::string_view value) {
         string_type replacement{value};
         scheme_.swap(replacement);
         return *this;
     }
 
-    request_target &request_target::host(core::text::string_view value) {
+    request_target &request_target::host(const core::text::string_view value) {
         string_type replacement{value};
         host_.swap(replacement);
         return *this;
@@ -20,19 +20,19 @@ namespace rainy::networking::http {
         return *this;
     }
 
-    request_target &request_target::path(core::text::string_view value) {
+    request_target &request_target::path(const core::text::string_view value) {
         string_type replacement{value};
         path_.swap(replacement);
         return *this;
     }
 
-    request_target &request_target::query(core::text::string_view value) {
+    request_target &request_target::query(const core::text::string_view value) {
         string_type replacement{value};
         query_.swap(replacement);
         return *this;
     }
 
-    request_target &request_target::form(request_target_form value) noexcept {
+    request_target &request_target::form(const request_target_form value) noexcept {
         form_ = value;
         return *this;
     }
@@ -52,7 +52,7 @@ namespace rainy::networking::http {
         port_.swap(right.port_);
         path_.swap(right.path_);
         query_.swap(right.query_);
-        auto saved_form = form_;
+        const auto saved_form = form_;
         form_ = right.form_;
         right.form_ = saved_form;
     }
@@ -81,11 +81,11 @@ namespace rainy::networking::http {
         return form_;
     }
 
-    request::request(core::text::string_view method, target_type target, http_version version) :
+    request::request(const core::text::string_view method, target_type target, const http_version version) :
         method_{method}, target_{utility::move(target)}, version_{version} {
     }
 
-    request &request::method(core::text::string_view value) {
+    request &request::method(const core::text::string_view value) {
         string_type replacement{value};
         method_.swap(replacement);
         return *this;
@@ -96,7 +96,7 @@ namespace rainy::networking::http {
         return *this;
     }
 
-    request &request::version(http_version value) noexcept {
+    request &request::version(const http_version value) noexcept {
         version_ = value;
         return *this;
     }
@@ -106,7 +106,7 @@ namespace rainy::networking::http {
         return *this;
     }
 
-    request &request::body(core::text::string_view value) {
+    request &request::body(const core::text::string_view value) {
         string_type replacement{value};
         body_.swap(replacement);
         return *this;
@@ -125,7 +125,7 @@ namespace rainy::networking::http {
         path_params_.swap(right.path_params_);
         method_.swap(right.method_);
         target_.swap(right.target_);
-        auto saved_version = version_;
+        const auto saved_version = version_;
         version_ = right.version_;
         right.version_ = saved_version;
         headers_.swap(right.headers_);
@@ -153,18 +153,18 @@ namespace rainy::networking::http {
     }
 
     core::text::string_view request::header(core::text::string_view name) const noexcept {
-        for (const auto &field: headers_) {
-            if (implements::ascii_iequals(field.name, name)) {
-                return {field.value.data(), field.value.size()};
+        for (const auto &[field_name, value]: headers_) {
+            if (implements::ascii_iequals(field_name, name)) {
+                return {value.data(), value.size()};
             }
         }
         return {};
     }
 
-    core::text::string_view request::path_param(core::text::string_view name) const noexcept {
-        for (const auto &param: path_params_) {
-            if (core::text::string_view{param.name.data(), param.name.size()} == name) {
-                return {param.value.data(), param.value.size()};
+    core::text::string_view request::path_param(const core::text::string_view name) const noexcept {
+        for (const auto &[name_, value]: path_params_) {
+            if (core::text::string_view{name_.data(), name_.size()} == name) {
+                return {value.data(), value.size()};
             }
         }
         return {};

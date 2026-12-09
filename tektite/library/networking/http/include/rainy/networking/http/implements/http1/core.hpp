@@ -15,7 +15,6 @@
  */
 #ifndef RAINY_NETWORKING_HTTP_IMPLEMENTS_HTTP1_HPP
 #define RAINY_NETWORKING_HTTP_IMPLEMENTS_HTTP1_HPP
-#include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/implements/http1/stream.hpp>
 
 #include <system_error>

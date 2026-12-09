@@ -4,11 +4,11 @@
 #include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http::implements {
-    bool ascii_iequals(core::text::string_view left, core::text::string_view right) noexcept {
+    bool ascii_iequals(const core::text::string_view left, const core::text::string_view right) noexcept {
         return core::algorithm::equal(left.begin(), left.end(), right.begin(), right.end(), core::meta::case_insensitive);
     }
 
-    bool parse_decimal(core::text::string_view text, std::size_t &value) noexcept {
+    bool parse_decimal(const core::text::string_view text, std::size_t &value) noexcept {
         if (text.empty()) {
             return false;
         }
@@ -16,13 +16,12 @@ namespace rainy::networking::http::implements {
         return result && result.ptr == text.data() + text.size();
     }
 
-    bool is_scheme(core::text::string_view value) noexcept {
+    bool is_scheme(const core::text::string_view value) noexcept {
         if (value.empty()) {
             return false;
         }
         const auto first = value.front();
-        const bool first_is_alpha = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z');
-        if (!first_is_alpha) {
+        if (const bool first_is_alpha = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z'); !first_is_alpha) {
             return false;
         }
         return core::algorithm::all_of(value.begin(), value.end(), [](const auto ch) {
@@ -65,7 +64,7 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    bool is_target_text(core::text::string_view value) noexcept {
+    bool is_target_text(const core::text::string_view value) noexcept {
         return core::algorithm::all_of(value.begin(), value.end(), [](const auto ch) {
             const auto octet = static_cast<unsigned char>(ch);
             return octet > 0x20 && octet < 0x7f && ch != '#';

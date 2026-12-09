@@ -10,11 +10,11 @@ namespace rainy::networking::http::http1 {
     class connection final : public foundation::io::net::implements::deadline_stream {
     public:
         std::error_code handshake(foundation::io::net::ssl::context &context, const core::text::string &name = {},
-                                  bool verify_hostname = false, core::text::string_view expected = "http/1.1") {
+                                  const bool verify_hostname = false, const core::text::string_view expected = "http/1.1") {
             return deadline_stream::handshake(context, name, verify_hostname, expected);
         }
 
-        void set_request_deadline(implements::deadline idle_limit, std::chrono::milliseconds request_timeout,
+        void set_request_deadline(const implements::deadline idle_limit, const std::chrono::milliseconds request_timeout,
                                   const core::concurrency::atomic<bool> &stop) noexcept {
             if (input.buffered()) {
                 set_deadline(foundation::io::net::implements::after(request_timeout));

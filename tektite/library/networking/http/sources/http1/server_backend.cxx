@@ -1,10 +1,10 @@
-#include <rainy/networking/http/implements/http1/connection.hpp>
-#include <rainy/networking/http/implements/http2/frame.hpp>
-
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
+#include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/implements/http2/frame.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http::http1 {
     namespace {
@@ -13,7 +13,7 @@ namespace rainy::networking::http::http1 {
             return {text.data(), text.size()};
         }
 
-        void reject(connection &stream, http_code status, http_version version) {
+        void reject(connection &stream, const http_code status, const http_version version) {
             std::error_code error;
             response reply{status, version};
             reply.header("Connection", "close");
@@ -23,7 +23,7 @@ namespace rainy::networking::http::http1 {
             }
         }
 
-        response prepare_reply(response reply, http_version version, bool close) {
+        response prepare_reply(response reply, const http_version version, const bool close) {
             if (static_cast<unsigned int>(reply.status()) < 200 || static_cast<unsigned int>(reply.status()) > 599) {
                 reply = response{http_code::internal_server_error};
             }
@@ -34,17 +34,17 @@ namespace rainy::networking::http::http1 {
 
             header_fields fields;
             for (const auto &field: reply.headers()) {
-                const auto name = field.name.to_lower_copy();
-                if (name != "content-length" && name != "transfer-encoding" && name != "connection" && name != "keep-alive" &&
+                if (const auto name = field.name.to_lower_copy();
+                    name != "content-length" && name != "transfer-encoding" && name != "connection" && name != "keep-alive" &&
                     name != "proxy-connection" && name != "upgrade" && name != "trailer" && name != "te" &&
                     !implements::has_connection_option(reply.headers(), view(name))) {
                     fields.push_back(field);
                 }
             }
             if (close) {
-                fields.push_back({"Connection", "close"});
+                fields.push_back({"Connection", "close"}); // NOLINT
             } else if (version == http_version::http_1_0) {
-                fields.push_back({"Connection", "keep-alive"});
+                fields.push_back({"Connection", "keep-alive"}); // NOLINT
             }
             return reply.version(version).headers(utility::move(fields));
         }
@@ -61,7 +61,7 @@ namespace rainy::networking::http::http1 {
 
         struct server_run {
             server_run(server_options configuration, core::memory::shared_ptr<foundation::io::net::ssl::context> tls_context,
-                       implements::request_dispatch dispatcher, multiplexed_dispatch alternative) :
+                       implements::request_dispatch dispatcher, const multiplexed_dispatch alternative) :
                 options(utility::move(configuration)), tls(utility::move(tls_context)),
                 dispatch(core::memory::make_shared<implements::request_dispatch>(utility::move(dispatcher))), multiplex(alternative) {
                 active.reserve(worker_count);
@@ -79,7 +79,7 @@ namespace rainy::networking::http::http1 {
                 ready.notify_all();
             }
 
-            bool handle(connection &stream) {
+            bool handle(connection &stream) const {
                 stream.set_cancel_flag(force);
                 stream.set_deadline(foundation::io::net::implements::after(options.request_timeout));
                 if (tls && !stream.encrypted() && stream.handshake(*tls, {}, false, {})) {
@@ -152,15 +152,14 @@ namespace rainy::networking::http::http1 {
                     reject(stream, http_code::payload_too_large, version);
                     return false;
                 }
-                const auto expect = message.header("Expect");
-                if (!expect.empty()) {
+                if (const auto expect = message.header("Expect"); !expect.empty()) {
                     if (version != http_version::http_1_1 || !implements::ascii_iequals(expect, "100-continue")) {
                         reject(stream, http_code::expectation_failed, version);
                         return false;
                     }
                     if (chunked || length != 0) {
-                        const core::text::string interim = "HTTP/1.1 100 Continue\r\n\r\n";
-                        if (write_wire(stream, interim, error) != interim.size() || error) {
+                        if (const core::text::string interim = "HTTP/1.1 100 Continue\r\n\r\n";
+                            write_wire(stream, interim, error) != interim.size() || error) {
                             return false;
                         }
                     }
@@ -210,7 +209,7 @@ namespace rainy::networking::http::http1 {
             void park(core::memory::nebula_ptr<connection> stream) {
                 foundation::concurrency::unique_lock lock(mutex);
                 if (!stopping.load() && idle.size() < idle_limit) {
-                    idle.push_back({utility::move(stream), foundation::io::net::implements::after(options.idle_timeout)});
+                    idle.push_back({utility::move(stream), foundation::io::net::implements::after(options.idle_timeout)}); // NOLINT
                 }
             }
 
@@ -288,7 +287,7 @@ namespace rainy::networking::http::http1 {
         class server_backend final : public implements::server_backend {
         public:
             server_backend(server_options options, core::memory::shared_ptr<foundation::io::net::ssl::context> tls,
-                           multiplexed_dispatch alternative) :
+                           const multiplexed_dispatch alternative) :
                 options_(utility::move(options)), tls_(utility::move(tls)), multiplex_(alternative) {
             }
 

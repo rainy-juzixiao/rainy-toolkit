@@ -4,7 +4,7 @@ namespace rainy::networking::http::http1 {
     namespace {
 
         core::memory::nebula_ptr<connection> open_connection(const origin &key, const client_tls_options &options,
-                                                             implements::deadline limit, std::error_code &error) {
+                                                             const implements::deadline limit, std::error_code &error) {
             auto stream = core::memory::make_nebula<connection>();
             stream->set_deadline(limit);
             if ((error = stream->connect(key.host, key.port))) {
@@ -16,10 +16,10 @@ namespace rainy::networking::http::http1 {
             if (key.tls) {
 #if RAINY_HAS_OPENSSL
                 try {
-                    foundation::io::net::ssl::context context(foundation::io::net::ssl::method::tls_client);
-                    if ((error = configure_tls(context, options)) ||
-                        (error = stream->handshake(context, options.server_name.empty() ? key.host : options.server_name,
-                                                   options.verify_hostname))) {
+                    if (foundation::io::net::ssl::context context(foundation::io::net::ssl::method::tls_client);
+                        ((error = configure_tls(context, options))) ||
+                        ((error = stream->handshake(context, options.server_name.empty() ? key.host : options.server_name,
+                                                    options.verify_hostname)))) {
                         return {};
                     }
                 } catch (const std::system_error &) {
@@ -37,12 +37,12 @@ namespace rainy::networking::http::http1 {
             return stream;
         }
 
-        bool keep_alive(const header_fields &headers, http_version version) {
+        bool keep_alive(const header_fields &headers, const http_version version) {
             return !implements::has_connection_option(headers, "close") &&
                    (version == http_version::http_1_1 || implements::has_connection_option(headers, "keep-alive"));
         }
 
-        std::error_code read_error(std::error_code error) {
+        std::error_code read_error(const std::error_code error) {
             if (error == std::errc::timed_out || error == std::errc::message_size ||
                 error ==
                     foundation::io::net::implements::make_error_code(foundation::io::net::implements::transport_error::tls_failure)) {
@@ -59,7 +59,7 @@ namespace rainy::networking::http::http1 {
             explicit client_backend(client_options options) : options_(utility::move(options)) {
             }
 
-            result send(const request &message, implements::deadline limit) override {
+            result send(const request &message, const implements::deadline limit) override {
                 if (std::chrono::steady_clock::now() >= limit) {
                     return std::make_error_code(std::errc::timed_out);
                 }
@@ -68,8 +68,7 @@ namespace rainy::networking::http::http1 {
                 if ((!tls && target.scheme() != "http") || target.host().empty() || (target.port() && *target.port() == 0)) {
                     return std::make_error_code(std::errc::invalid_argument);
                 }
-                const origin key{target.host().to_lower_copy(),
-                                 target.port() ? *target.port() : static_cast<std::uint16_t>(tls ? 443 : 80), tls};
+                const origin key{target.host().to_lower_copy(), target.port() ? *target.port() : static_cast<std::uint16_t>(tls ? 443 : 80), tls}; // NOLINT
                 std::error_code error;
                 const auto wire = encode_request(message, error);
                 if (error) {
@@ -168,8 +167,7 @@ namespace rainy::networking::http::http1 {
             }
 
             void seed(const request_target &target, core::memory::nebula_ptr<connection> stream) {
-                const origin key{target.host().to_lower_copy(), target.port() ? *target.port() : static_cast<std::uint16_t>(443),
-                                 true};
+                const origin key{target.host().to_lower_copy(), target.port() ? *target.port() : static_cast<std::uint16_t>(443), true}; // NOLINT
                 pool_.put(key, utility::move(stream));
             }
 

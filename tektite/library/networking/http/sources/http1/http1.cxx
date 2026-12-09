@@ -18,22 +18,22 @@ namespace rainy::networking::http::http1 {
         return written;
     }
     std::size_t write_request(tcp_stream &stream, const request &message, std::error_code &error) {
-        auto wire = encode_request(message, error);
+        const auto wire = encode_request(message, error);
         return error ? 0 : write_wire(stream, wire, error);
     }
 
     std::size_t write_request(tls_stream &stream, const request &message, std::error_code &error) {
-        auto wire = encode_request(message, error);
+        const auto wire = encode_request(message, error);
         return error ? 0 : write_wire(stream, wire, error);
     }
 
     std::size_t write_response(tcp_stream &stream, const response &message, std::error_code &error) {
-        auto wire = encode_response(message, error);
+        const auto wire = encode_response(message, error);
         return error ? 0 : write_wire(stream, wire, error);
     }
 
     std::size_t write_response(tls_stream &stream, const response &message, std::error_code &error) {
-        auto wire = encode_response(message, error);
+        const auto wire = encode_response(message, error);
         return error ? 0 : write_wire(stream, wire, error);
     }
 }

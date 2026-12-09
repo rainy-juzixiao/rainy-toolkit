@@ -21,8 +21,18 @@
 #include <rainy/networking/http/url.hpp>
 
 namespace rainy::networking::http {
-    /** @brief Configures client certificates and peer verification.
-     *  @brief 配置客户端证书和对端验证。
+    /**
+     * \lang english
+     * @brief Configures client certificates and peer verification.
+     *
+     * Holds the CA file, client certificate, private key, server name,
+     * and peer/hostname verification switches used by the client.
+     *
+     * \lang simp-chinese
+     * @brief 配置客户端证书和对端验证。
+     *
+     * 保存客户端使用的 CA 文件、客户端证书、私钥、服务器名称，
+     * 以及对端验证和主机名验证开关。
      */
     struct client_tls_options {
         core::text::string ca_file;
@@ -33,8 +43,12 @@ namespace rainy::networking::http {
         bool verify_hostname{true};
     };
 
-    /** @brief Controls which redirects may be followed.
-     *  @brief 控制允许跟随的重定向。
+    /**
+     * \lang english
+     * @brief Controls which redirects may be followed.
+     *
+     * \lang simp-chinese
+     * @brief 控制允许跟随的重定向。
      */
     enum class redirect_policy {
         never,
@@ -42,8 +56,18 @@ namespace rainy::networking::http {
         always
     };
 
-    /** @brief Configures HTTP requests made by the client.
-     *  @brief 配置客户端发出的 HTTP 请求。
+    /**
+     * \lang english
+     * @brief Configures HTTP requests made by the client.
+     *
+     * Aggregates protocol policy, redirect policy, timeout, response body
+     * size limit, and TLS options for a client instance.
+     *
+     * \lang simp-chinese
+     * @brief 配置客户端发出的 HTTP 请求。
+     *
+     * 聚合客户端实例使用的协议策略、重定向策略、超时时间、
+     * 响应体大小上限以及 TLS 选项。
      */
     struct client_options {
         protocol_policy protocol{protocol_policy::automatic};
@@ -54,29 +78,57 @@ namespace rainy::networking::http {
         client_tls_options tls{};
     };
 
-    /** @brief Owns the state of an HTTP client.
-     *  @brief 持有 HTTP 客户端的状态。
+    /**
+     * \lang english
+     * @brief Owns the state of an HTTP client.
+     *
+     * \lang simp-chinese
+     * @brief 持有 HTTP 客户端的状态。
      */
     class RAINY_TOOLKIT_API client {
     public:
-        /** @brief Creates a client with default options.
-         *  @brief 使用默认选项创建客户端。
+        /**
+         * \lang english
+         * @brief Creates a client with default options.
+         *
+         * \lang simp-chinese
+         * @brief 使用默认选项创建客户端。
          */
         client();
-        /** @brief Creates a client with the supplied options.
-         *  @brief 使用指定选项创建客户端。
+
+        /**
+         * \lang english
+         * @brief Creates a client with the supplied options.
+         *
+         * \lang simp-chinese
+         * @brief 使用指定选项创建客户端。
          */
         explicit client(client_options options);
-        /** @brief Creates a client with a base URL.
-         *  @brief 使用基础 URL 创建客户端。
+
+        /**
+         * \lang english
+         * @brief Creates a client with a base URL.
+         *
+         * \lang simp-chinese
+         * @brief 使用基础 URL 创建客户端。
          */
         explicit client(core::text::string_view base_url, client_options options = client_options{});
-        /** @brief Releases the client state.
-         *  @brief 释放客户端状态。
+
+        /**
+         * \lang english
+         * @brief Releases the client state.
+         *
+         * \lang simp-chinese
+         * @brief 释放客户端状态。
          */
         ~client();
-        /** @brief Transfers ownership of the client state.
-         *  @brief 转移客户端状态的所有权。
+
+        /**
+         * \lang english
+         * @brief Transfers ownership of the client state.
+         *
+         * \lang simp-chinese
+         * @brief 转移客户端状态的所有权。
          */
         client(client &&right) noexcept;
         client &operator=(client &&right) noexcept;
@@ -84,43 +136,87 @@ namespace rainy::networking::http {
         client(const client &) = delete;
         client &operator=(const client &) = delete;
 
-        /** @brief Sends a GET request.
-         *  @brief 发送 GET 请求。
+        /**
+         * \lang english
+         * @brief Sends a GET request.
+         *
+         * \lang simp-chinese
+         * @brief 发送 GET 请求。
          */
         result get(core::text::string_view url, const header_fields &headers = {});
-        /** @brief Sends a HEAD request.
-         *  @brief 发送 HEAD 请求。
+
+        /**
+         * \lang english
+         * @brief Sends a HEAD request.
+         *
+         * \lang simp-chinese
+         * @brief 发送 HEAD 请求。
          */
         result head(core::text::string_view url, const header_fields &headers = {});
-        /** @brief Sends a POST request.
-         *  @brief 发送 POST 请求。
+
+        /**
+         * \lang english
+         * @brief Sends a POST request.
+         *
+         * \lang simp-chinese
+         * @brief 发送 POST 请求。
          */
         result post(core::text::string_view url, core::text::string_view body, core::text::string_view content_type = {},
                     const header_fields &headers = {});
-        /** @brief Sends a PUT request.
-         *  @brief 发送 PUT 请求。
+
+        /**
+         * \lang english
+         * @brief Sends a PUT request.
+         *
+         * \lang simp-chinese
+         * @brief 发送 PUT 请求。
          */
         result put(core::text::string_view url, core::text::string_view body, core::text::string_view content_type = {},
                    const header_fields &headers = {});
-        /** @brief Sends a PATCH request.
-         *  @brief 发送 PATCH 请求。
+
+        /**
+         * \lang english
+         * @brief Sends a PATCH request.
+         *
+         * \lang simp-chinese
+         * @brief 发送 PATCH 请求。
          */
         result patch(core::text::string_view url, core::text::string_view body, core::text::string_view content_type = {},
                      const header_fields &headers = {});
-        /** @brief Sends a DELETE request.
-         *  @brief 发送 DELETE 请求。
+
+        /**
+         * \lang english
+         * @brief Sends a DELETE request.
+         *
+         * \lang simp-chinese
+         * @brief 发送 DELETE 请求。
          */
         result delete_(core::text::string_view url, const header_fields &headers = {});
-        /** @brief Sends a OPTIONS request.
-         *  @brief 发送 OPTIONS 请求。
+
+        /**
+         * \lang english
+         * @brief Sends an OPTIONS request.
+         *
+         * \lang simp-chinese
+         * @brief 发送 OPTIONS 请求。
          */
         result options(core::text::string_view url, const header_fields &headers = {});
-        /** @brief Sends a request. HTTP error status codes are returned as responses.
-         *  @brief 发送请求。HTTP 错误状态码作为响应返回。
+
+        /**
+         * \lang english
+         * @brief Sends a request. HTTP error status codes are returned as responses.
+         *
+         * \lang simp-chinese
+         * @brief 发送请求。HTTP 错误状态码作为响应返回。
          */
         result send(const request &message);
-        /** @brief Releases idle resources held by the client.
-         *  @brief 释放客户端持有的空闲资源。
+
+        /**
+         * \lang english
+         * @brief Releases idle resources held by the client.
+         *
+         * \lang simp-chinese
+         * @brief 释放客户端持有的空闲资源。
          */
         void close_idle_connections() noexcept;
 

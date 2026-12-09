@@ -5,12 +5,12 @@
 
 namespace rainy::networking::http::http2 {
     namespace {
-        bool connection_specific(core::text::string_view name) noexcept {
+        bool connection_specific(const core::text::string_view name) noexcept {
             return name == "connection" || name == "keep-alive" || name == "proxy-connection" || name == "transfer-encoding" ||
                    name == "upgrade";
         }
 
-        bool regular_field(core::text::string_view name, core::text::string_view value) noexcept {
+        bool regular_field(const core::text::string_view name, const core::text::string_view value) noexcept {
             if (!implements::is_token(name) || connection_specific(name) ||
                 (name == "te" && !implements::ascii_iequals(value, "trailers"))) {
                 return false;
@@ -24,9 +24,9 @@ namespace rainy::networking::http::http2 {
                    (value.empty() || (value.front() != ' ' && value.front() != '\t' && value.back() != ' ' && value.back() != '\t'));
         }
 
-        bool append_regular_fields(const header_fields &source, header_fields &fields, bool request_message) {
-            for (const auto &field: source) {
-                core::text::string name = field.name;
+        bool append_regular_fields(const header_fields &source, header_fields &fields, const bool request_message) {
+            for (const auto &[name_, value]: source) {
+                core::text::string name = name_;
                 for (auto &ch: name) {
                     if (ch >= 'A' && ch <= 'Z') {
                         ch = static_cast<char>(ch + ('a' - 'A'));
@@ -36,10 +36,10 @@ namespace rainy::networking::http::http2 {
                     (request_message && name == "host") || (!request_message && (name == "te" || name == "content-length"))) {
                     continue;
                 }
-                if (!regular_field(name, field.value)) {
+                if (!regular_field(name, value)) {
                     return false;
                 }
-                fields.push_back({utility::move(name), field.value});
+                fields.push_back({utility::move(name), value}); // NOLINT
             }
             return true;
         }
@@ -56,7 +56,7 @@ namespace rainy::networking::http::http2 {
             return host;
         }
 
-        bool split_path(core::text::string_view path, request_target &target, core::text::string_view method) {
+        bool split_path(const core::text::string_view path, request_target &target, const core::text::string_view method) {
             if (path == "*" && method == "OPTIONS") {
                 target.form(request_target_form::asterisk).path("*");
                 return true;
@@ -104,13 +104,13 @@ namespace rainy::networking::http::http2 {
             return false;
         }
         auto host = authority(target);
-        for (const auto &field: message.headers()) {
-            if (implements::ascii_iequals(field.name, "host") && !implements::ascii_iequals(field.value, host)) {
+        for (const auto &[name, value]: message.headers()) {
+            if (implements::ascii_iequals(name, "host") && !implements::ascii_iequals(value, host)) {
                 return false;
             }
         }
-        fields.push_back({":method", method});
-        fields.push_back({":authority", utility::move(host)});
+        fields.push_back({":method", method}); // NOLINT
+        fields.push_back({":authority", utility::move(host)}); // NOLINT
         if (method == "CONNECT") {
             if (!target.port()) {
                 return false;
@@ -124,12 +124,12 @@ namespace rainy::networking::http::http2 {
                 path += '?';
                 path += target.query();
             }
-            request_target checked;
-            if ((target.scheme() != "http" && target.scheme() != "https") || !split_path(path, checked, method)) {
+            if (request_target checked;
+                (target.scheme() != "http" && target.scheme() != "https") || !split_path(path, checked, method)) {
                 return false;
             }
-            fields.push_back({":scheme", target.scheme()});
-            fields.push_back({":path", utility::move(path)});
+            fields.push_back({":scheme", target.scheme()}); // NOLINT
+            fields.push_back({":path", utility::move(path)}); // NOLINT
         }
         return append_regular_fields(message.headers(), fields, true) && valid_content_length(fields, message.body().size(), true);
     }
@@ -180,8 +180,8 @@ namespace rainy::networking::http::http2 {
             return false;
         }
         request_target target;
-        std::error_code error;
-        if (!implements::parse_authority(address ? *address : *host, target, error) || (target.port() && *target.port() == 0)) {
+        if (std::error_code error;
+            !implements::parse_authority(address ? *address : *host, target, error) || (target.port() && *target.port() == 0)) {
             return false;
         }
         if (*method == "CONNECT") {
@@ -205,7 +205,7 @@ namespace rainy::networking::http::http2 {
         if (status < 100 || status > 599 || status == 101) {
             return false;
         }
-        fields.push_back({":status", implements::decimal_string(status)});
+        fields.push_back({":status", implements::decimal_string(status)}); // NOLINT
         return append_regular_fields(message.headers(), fields, false);
     }
 
@@ -234,23 +234,21 @@ namespace rainy::networking::http::http2 {
     }
 
     bool valid_trailers(const header_fields &fields) noexcept {
-        for (const auto &field: fields) {
-            if (!regular_field(field.name, field.value) || field.name == "content-length" || field.name == "host" ||
-                field.name == "te") {
+        for (const auto &[name, value]: fields) {
+            if (!regular_field(name, value) || name == "content-length" || name == "host" || name == "te") {
                 return false;
             }
         }
         return true;
     }
 
-    bool valid_content_length(const header_fields &fields, std::size_t length, bool body_allowed) noexcept {
+    bool valid_content_length(const header_fields &fields, const std::size_t length, const bool body_allowed) noexcept {
         bool seen = false;
-        for (const auto &field: fields) {
-            if (field.name != "content-length") {
+        for (const auto &[name, value]: fields) {
+            if (name != "content-length") {
                 continue;
             }
-            std::size_t expected{};
-            if (seen || !implements::parse_decimal(field.value, expected) || (body_allowed && expected != length)) {
+            if (std::size_t expected{}; seen || !implements::parse_decimal(value, expected) || (body_allowed && expected != length)) {
                 return false;
             }
             seen = true;

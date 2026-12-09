@@ -4,7 +4,7 @@ namespace rainy::networking::http {
     result::result(response value) noexcept : value_(utility::move(value)) {
     }
 
-    result::result(std::error_code error) noexcept : error_(error) {
+    result::result(const std::error_code error) noexcept : error_(error) {
     }
 
     result::operator bool() const noexcept {

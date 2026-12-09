@@ -21,7 +21,7 @@ namespace rainy::networking::http {
             return {text.data(), text.size()};
         }
 
-        bool is_parameter(core::text::string_view part) noexcept {
+        bool is_parameter(const core::text::string_view part) noexcept {
             return part.size() > 2 && part.front() == '{' && part.back() == '}';
         }
 
@@ -48,7 +48,7 @@ namespace rainy::networking::http {
                     if (value.empty()) {
                         return false;
                     }
-                    parameters.push_back({core::text::string(part.substr(1, part.size() - 2)), core::text::string(value)});
+                    parameters.push_back({core::text::string(part.substr(1, part.size() - 2)), core::text::string(value)}); // NOLINT
                 } else if (part != value) {
                     return false;
                 }
@@ -66,7 +66,7 @@ namespace rainy::networking::http {
                     return;
                 }
             }
-            methods.push_back(method);
+            methods.emplace_back(method);
         }
 
         response dispatch_request(const route_table &routes, const request &message, header_fields &parameters, route_ptr &selected) {
@@ -120,7 +120,7 @@ namespace rainy::networking::http {
     }
 
     struct server::state {
-        explicit state(server_options options) : backend(implements::protocols().make_server(options, error)) {
+        explicit state(const server_options &options) : backend(implements::protocols().make_server(options, error)) {
         }
 
         foundation::concurrency::mutex mutex;
@@ -136,47 +136,47 @@ namespace rainy::networking::http {
     server::server(server &&right) noexcept = default;
     server &server::operator=(server &&right) noexcept = default;
 
-    server &server::route(core::text::string_view method, core::text::string_view pattern, handler_type handler) {
+    server &server::route(const core::text::string_view method, const core::text::string_view pattern, handler_type handler) {
         if (state_ && handler) {
             foundation::concurrency::unique_lock lock(state_->mutex);
             auto entry = core::memory::make_shared<route_entry>(
-                route_entry{core::text::string(method), core::text::string(pattern), utility::move(handler), has_parameter(pattern)});
+                route_entry{core::text::string(method), core::text::string(pattern), utility::move(handler), has_parameter(pattern)}); // NOLINT
             for (auto &registered: state_->routes) {
                 if (view(registered->method) == method && view(registered->pattern) == pattern) {
                     registered = utility::move(entry);
                     return *this;
                 }
             }
-            state_->routes.push_back(utility::move(entry));
+            state_->routes.emplace_back(utility::move(entry));
         }
         return *this;
     }
 
-    server &server::get(core::text::string_view pattern, handler_type handler) {
+    server &server::get(const core::text::string_view pattern, handler_type handler) {
         return route("GET", pattern, utility::move(handler));
     }
 
-    server &server::head(core::text::string_view pattern, handler_type handler) {
+    server &server::head(const core::text::string_view pattern, handler_type handler) {
         return route("HEAD", pattern, utility::move(handler));
     }
 
-    server &server::post(core::text::string_view pattern, handler_type handler) {
+    server &server::post(const core::text::string_view pattern, handler_type handler) {
         return route("POST", pattern, utility::move(handler));
     }
 
-    server &server::put(core::text::string_view pattern, handler_type handler) {
+    server &server::put(const core::text::string_view pattern, handler_type handler) {
         return route("PUT", pattern, utility::move(handler));
     }
 
-    server &server::patch(core::text::string_view pattern, handler_type handler) {
+    server &server::patch(const core::text::string_view pattern, handler_type handler) {
         return route("PATCH", pattern, utility::move(handler));
     }
 
-    server &server::delete_(core::text::string_view pattern, handler_type handler) {
+    server &server::delete_(const core::text::string_view pattern, handler_type handler) {
         return route("DELETE", pattern, utility::move(handler));
     }
 
-    server &server::options(core::text::string_view pattern, handler_type handler) {
+    server &server::options(const core::text::string_view pattern, handler_type handler) {
         return route("OPTIONS", pattern, utility::move(handler));
     }
 
@@ -185,11 +185,11 @@ namespace rainy::networking::http {
         return error ? error : serve();
     }
 
-    std::error_code server::bind(const address &endpoint) {
+    std::error_code server::bind(const address &bind) {
         if (!state_) {
             return std::make_error_code(std::errc::not_connected);
         }
-        return state_->backend ? state_->backend->bind(endpoint) : state_->error;
+        return state_->backend ? state_->backend->bind(bind) : state_->error;
     }
 
     address server::local_address() const noexcept {

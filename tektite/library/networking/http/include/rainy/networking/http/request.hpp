@@ -20,6 +20,13 @@
 #include <rainy/networking/http/message.hpp>
 
 namespace rainy::networking::http {
+    /**
+     * \lang english
+     * @brief Specifies the form of a request target.
+     *
+     * \lang simp-chinese
+     * @brief 指定请求目标的形式。
+     */
     enum class request_target_form {
         origin,
         absolute,
@@ -27,26 +34,157 @@ namespace rainy::networking::http {
         asterisk
     };
 
+    /**
+     * \lang english
+     * @brief Holds the decomposed components of an HTTP request target.
+     *
+     * Stores the scheme, host, optional port, path, query, and target form,
+     * and provides fluent setters plus accessors for each component.
+     *
+     * \lang simp-chinese
+     * @brief 保存 HTTP 请求目标分解后的各个组成部分。
+     *
+     * 保存协议、主机、可选端口、路径、查询串以及目标形式，
+     * 并为每个组成部分提供链式设置函数和访问器。
+     */
     class RAINY_TOOLKIT_API request_target {
     public:
         using string_type = core::text::string;
         using port_type = core::container::optional<unsigned short>;
 
+        /**
+         * \lang english
+         * @brief Creates an empty request target.
+         *
+         * \lang simp-chinese
+         * @brief 创建一个空的请求目标。
+         */
         request_target() = default;
+
+        /**
+         * \lang english
+         * @brief Sets the scheme.
+         *
+         * \lang simp-chinese
+         * @brief 设置协议。
+         */
         request_target &scheme(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Sets the host.
+         *
+         * \lang simp-chinese
+         * @brief 设置主机。
+         */
         request_target &host(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Sets the port.
+         *
+         * \lang simp-chinese
+         * @brief 设置端口。
+         */
         request_target &port(port_type value) noexcept;
+
+        /**
+         * \lang english
+         * @brief Sets the path.
+         *
+         * \lang simp-chinese
+         * @brief 设置路径。
+         */
         request_target &path(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Sets the query string.
+         *
+         * \lang simp-chinese
+         * @brief 设置查询串。
+         */
         request_target &query(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Sets the target form.
+         *
+         * \lang simp-chinese
+         * @brief 设置目标形式。
+         */
         request_target &form(request_target_form value) noexcept;
+
+        /**
+         * \lang english
+         * @brief Clears all components, resetting the target to its default state.
+         *
+         * \lang simp-chinese
+         * @brief 清空所有组成部分，将目标重置为默认状态。
+         */
         void clear() noexcept;
+
+        /**
+         * \lang english
+         * @brief Swaps the contents with another request target.
+         *
+         * \lang simp-chinese
+         * @brief 与另一个请求目标交换内容。
+         */
         void swap(request_target &right) noexcept;
 
+        /**
+         * \lang english
+         * @brief Returns the scheme.
+         *
+         * \lang simp-chinese
+         * @brief 返回协议。
+         */
         RAINY_NODISCARD const string_type &scheme() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the host.
+         *
+         * \lang simp-chinese
+         * @brief 返回主机。
+         */
         RAINY_NODISCARD const string_type &host() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the port.
+         *
+         * \lang simp-chinese
+         * @brief 返回端口。
+         */
         RAINY_NODISCARD const port_type &port() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the path.
+         *
+         * \lang simp-chinese
+         * @brief 返回路径。
+         */
         RAINY_NODISCARD const string_type &path() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the query string.
+         *
+         * \lang simp-chinese
+         * @brief 返回查询串。
+         */
         RAINY_NODISCARD const string_type &query() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the target form.
+         *
+         * \lang simp-chinese
+         * @brief 返回目标形式。
+         */
         RAINY_NODISCARD request_target_form form() const noexcept;
 
     private:
@@ -58,6 +196,19 @@ namespace rainy::networking::http {
         request_target_form form_{request_target_form::origin};
     };
 
+    /**
+     * \lang english
+     * @brief Represents an HTTP request.
+     *
+     * Holds the method, target, version, headers, body, and path parameters,
+     * and provides accessors together with header and path-parameter lookup.
+     *
+     * \lang simp-chinese
+     * @brief 表示一个 HTTP 请求。
+     *
+     * 保存请求方法、目标、版本、头字段、请求体和路径参数，
+     * 并提供访问器以及头字段和路径参数的查找功能。
+     */
     class RAINY_TOOLKIT_API request {
     public:
         using string_type = core::text::string;
@@ -65,30 +216,147 @@ namespace rainy::networking::http {
         using header_type = header_field;
         using headers_type = header_fields;
 
+        /**
+         * \lang english
+         * @brief Creates an empty request.
+         *
+         * \lang simp-chinese
+         * @brief 创建一个空的请求。
+         */
         request() = default;
+
+        /**
+         * \lang english
+         * @brief Creates a request with the given method, target, and version.
+         *
+         * \lang simp-chinese
+         * @brief 使用指定的方法、目标和版本创建请求。
+         */
         request(core::text::string_view method, target_type target, http_version version = http_version::http_1_1);
 
+        /**
+         * \lang english
+         * @brief Sets the method.
+         *
+         * \lang simp-chinese
+         * @brief 设置请求方法。
+         */
         request &method(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Sets the target.
+         *
+         * \lang simp-chinese
+         * @brief 设置请求目标。
+         */
         request &target(target_type value) noexcept;
+
+        /**
+         * \lang english
+         * @brief Sets the HTTP version.
+         *
+         * \lang simp-chinese
+         * @brief 设置 HTTP 版本。
+         */
         request &version(http_version value) noexcept;
+
+        /**
+         * \lang english
+         * @brief Sets the header fields.
+         *
+         * \lang simp-chinese
+         * @brief 设置头字段。
+         */
         request &headers(headers_type value) noexcept;
+
+        /**
+         * \lang english
+         * @brief Sets the body.
+         *
+         * \lang simp-chinese
+         * @brief 设置请求体。
+         */
         request &body(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Clears all fields, resetting the request to its default state.
+         *
+         * \lang simp-chinese
+         * @brief 清空所有字段，将请求重置为默认状态。
+         */
         void clear() noexcept;
+
+        /**
+         * \lang english
+         * @brief Swaps the contents with another request.
+         *
+         * \lang simp-chinese
+         * @brief 与另一个请求交换内容。
+         */
         void swap(request &right) noexcept;
 
+        /**
+         * \lang english
+         * @brief Returns the method.
+         *
+         * \lang simp-chinese
+         * @brief 返回请求方法。
+         */
         RAINY_NODISCARD const string_type &method() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the target.
+         *
+         * \lang simp-chinese
+         * @brief 返回请求目标。
+         */
         RAINY_NODISCARD const target_type &target() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the HTTP version.
+         *
+         * \lang simp-chinese
+         * @brief 返回 HTTP 版本。
+         */
         RAINY_NODISCARD http_version version() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the header fields.
+         *
+         * \lang simp-chinese
+         * @brief 返回头字段。
+         */
         RAINY_NODISCARD const headers_type &headers() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Returns the body.
+         *
+         * \lang simp-chinese
+         * @brief 返回请求体。
+         */
         RAINY_NODISCARD const string_type &body() const noexcept;
 
-        /** @brief Returns the first matching header, ignoring ASCII case, or an empty view.
-         *  @brief 按 ASCII 大小写不敏感查找首个匹配的头字段，缺失时返回空视图。
+        /**
+         * \lang english
+         * @brief Returns the first matching header, ignoring ASCII case, or an empty view.
+         *
+         * \lang simp-chinese
+         * @brief 按 ASCII 大小写不敏感查找首个匹配的头字段，缺失时返回空视图。
          */
         RAINY_NODISCARD core::text::string_view header(core::text::string_view name) const noexcept;
 
-        /** @brief Returns a named path parameter or an empty view.
-         *  @brief 返回指定的路径参数，缺失时返回空视图。
+        /**
+         * \lang english
+         * @brief Returns a named path parameter or an empty view.
+         *
+         * \lang simp-chinese
+         * @brief 返回指定的路径参数，缺失时返回空视图。
          */
         RAINY_NODISCARD core::text::string_view path_param(core::text::string_view name) const noexcept;
 
@@ -103,7 +371,22 @@ namespace rainy::networking::http {
         string_type body_;
     };
 
+    /**
+     * \lang english
+     * @brief Swaps two request targets.
+     *
+     * \lang simp-chinese
+     * @brief 交换两个请求目标。
+     */
     RAINY_TOOLKIT_API void swap(request_target &left, request_target &right) noexcept;
+
+    /**
+     * \lang english
+     * @brief Swaps two requests.
+     *
+     * \lang simp-chinese
+     * @brief 交换两个请求。
+     */
     RAINY_TOOLKIT_API void swap(request &left, request &right) noexcept;
 }
 #endif

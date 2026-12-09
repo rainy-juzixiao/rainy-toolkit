@@ -19,6 +19,18 @@
 #include <rainy/core/mechanism/pattern_matching.hpp>
 
 namespace rainy::networking::http {
+    /**
+     * \lang english
+     * @brief Enumerates HTTP request methods.
+     *
+     * Includes the standard methods plus an @c unknown value used when a
+     * method cannot be recognized.
+     *
+     * \lang simp-chinese
+     * @brief 枚举 HTTP 请求方法。
+     *
+     * 包含标准方法，以及方法无法识别时使用的 @c unknown 值。
+     */
     enum class request_method {
         get,
         head_,
@@ -32,6 +44,18 @@ namespace rainy::networking::http {
         unknown
     };
 
+    /**
+     * \lang english
+     * @brief Returns the method name for a request method.
+     *
+     * Maps the given method to its uppercase name, or returns an empty view
+     * for @c unknown.
+     *
+     * \lang simp-chinese
+     * @brief 返回请求方法对应的方法名。
+     *
+     * 将给定方法映射为大写名称，@c unknown 时返回空视图。
+     */
     RAINY_NODISCARD constexpr core::text::string_view request_method_to_string(request_method method) noexcept {
         switch (method) {
             case request_method::get:
@@ -58,6 +82,18 @@ namespace rainy::networking::http {
         return {};
     }
 
+    /**
+     * \lang english
+     * @brief Parses a method name into a request method.
+     *
+     * Matches the given string against the standard method names and returns
+     * @c unknown when no match is found.
+     *
+     * \lang simp-chinese
+     * @brief 将方法名解析为请求方法。
+     *
+     * 将给定字符串与标准方法名匹配，无匹配时返回 @c unknown。
+     */
     RAINY_NODISCARD constexpr request_method string_to_request_method(core::text::string_view str) noexcept {
         // clang-format off
         using namespace rainy::core::mechanism::pattern_matching;

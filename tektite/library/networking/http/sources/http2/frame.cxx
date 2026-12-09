@@ -1,7 +1,7 @@
 #include <rainy/networking/http/implements/http2/frame.hpp>
 
 namespace rainy::networking::http::http2 {
-    std::uint32_t read_uint32(core::text::string_view bytes) noexcept {
+    std::uint32_t read_uint32(const core::text::string_view bytes) noexcept {
         std::uint32_t value = 0;
         if (bytes.size() >= 4) {
             for (unsigned i = 0; i != 4; ++i) {
@@ -11,13 +11,13 @@ namespace rainy::networking::http::http2 {
         return value;
     }
 
-    void append_uint32(core::text::string &bytes, std::uint32_t value) {
+    void append_uint32(core::text::string &bytes, const std::uint32_t value) {
         for (unsigned remaining = 32; remaining != 0; remaining -= 8) {
             bytes += static_cast<char>((value >> (remaining - 8)) & 0xffu);
         }
     }
 
-    bool decode_frame_header(core::text::string_view wire, frame_header &header) noexcept {
+    bool decode_frame_header(const core::text::string_view wire, frame_header &header) noexcept {
         if (wire.size() < 9) {
             return false;
         }
@@ -29,7 +29,8 @@ namespace rainy::networking::http::http2 {
         return true;
     }
 
-    core::text::string encode_frame(frame_type type, unsigned flags, std::uint32_t stream_id, core::text::string_view payload) {
+    core::text::string encode_frame(frame_type type, const unsigned flags, const std::uint32_t stream_id,
+                                    const core::text::string_view payload) {
         if (payload.size() > max_frame_size || stream_id > max_stream_id || flags > 255) {
             return {};
         }

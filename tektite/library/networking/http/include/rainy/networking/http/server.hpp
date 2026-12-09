@@ -23,8 +23,17 @@
 #include <system_error>
 
 namespace rainy::networking::http {
-    /** @brief Configures the server certificate and client verification.
-     *  @brief 配置服务端证书和客户端验证。
+    /**
+     * \lang english
+     * @brief Configures the server certificate and client verification.
+     *
+     * Holds the certificate chain, private key, CA file, and the flag that
+     * controls whether a client certificate is required.
+     *
+     * \lang simp-chinese
+     * @brief 配置服务端证书和客户端验证。
+     *
+     * 保存证书链、私钥、CA 文件，以及控制是否要求客户端证书的开关。
      */
     struct server_tls_options {
         core::text::string certificate_chain_file;
@@ -33,8 +42,18 @@ namespace rainy::networking::http {
         bool require_client_certificate{false};
     };
 
-    /** @brief Configures server limits and security.
-     *  @brief 配置服务端的限制和安全选项。
+    /**
+     * \lang english
+     * @brief Configures server limits and security.
+     *
+     * Aggregates protocol policy, optional TLS options, timeouts, and header
+     * and body size limits for a server instance.
+     *
+     * \lang simp-chinese
+     * @brief 配置服务端的限制和安全选项。
+     *
+     * 聚合服务端实例使用的协议策略、可选的 TLS 选项、各类超时时间，
+     * 以及请求头和请求体的大小限制。
      */
     struct server_options {
         protocol_policy protocol{protocol_policy::automatic};
@@ -46,25 +65,48 @@ namespace rainy::networking::http {
         std::size_t max_request_body_size{16u * 1024u * 1024u};
     };
 
-    /** @brief Owns the HTTP server and its handlers.
-     *  @brief 持有 HTTP 服务端及其处理器。
+    /**
+     * \lang english
+     * @brief Owns the HTTP server and its handlers.
+     *
+     * \lang simp-chinese
+     * @brief 持有 HTTP 服务端及其处理器。
      */
     class RAINY_TOOLKIT_API server {
     public:
-        /** @brief Handles a request and returns a response. Handlers may run concurrently.
-         *  @brief 处理请求并返回响应。处理器可能并发执行。
+        /**
+         * \lang english
+         * @brief Handles a request and returns a response. Handlers may run concurrently.
+         *
+         * \lang simp-chinese
+         * @brief 处理请求并返回响应。处理器可能并发执行。
          */
         using handler_type = functional::move_only_delegate<response(const request &)>;
-        /** @brief Creates a server with the supplied options.
-         *  @brief 使用指定选项创建服务端。
+
+        /**
+         * \lang english
+         * @brief Creates a server with the supplied options.
+         *
+         * \lang simp-chinese
+         * @brief 使用指定选项创建服务端。
          */
         explicit server(server_options options = server_options{});
-        /** @brief Releases server resources.
-         *  @brief 释放服务端资源。
+
+        /**
+         * \lang english
+         * @brief Releases server resources.
+         *
+         * \lang simp-chinese
+         * @brief 释放服务端资源。
          */
         ~server();
-        /** @brief Transfers ownership of the server state.
-         *  @brief 转移服务端状态的所有权。
+
+        /**
+         * \lang english
+         * @brief Transfers ownership of the server state.
+         *
+         * \lang simp-chinese
+         * @brief 转移服务端状态的所有权。
          */
         server(server &&right) noexcept;
         server &operator=(server &&right) noexcept;
@@ -72,56 +114,120 @@ namespace rainy::networking::http {
         server(const server &) = delete;
         server &operator=(const server &) = delete;
 
-        /** @brief Registers a handler for a method and path pattern.
-         *  @brief 注册指定方法和路径模式的处理器。
+        /**
+         * \lang english
+         * @brief Registers a handler for a method and path pattern.
+         *
+         * \lang simp-chinese
+         * @brief 注册指定方法和路径模式的处理器。
          */
         server &route(core::text::string_view method, core::text::string_view pattern, handler_type handler);
-        /** @brief Registers a GET handler.
-         *  @brief 注册 GET 处理器。
+
+        /**
+         * \lang english
+         * @brief Registers a GET handler.
+         *
+         * \lang simp-chinese
+         * @brief 注册 GET 处理器。
          */
         server &get(core::text::string_view pattern, handler_type handler);
-        /** @brief Registers a HEAD handler.
-         *  @brief 注册 HEAD 处理器。
+
+        /**
+         * \lang english
+         * @brief Registers a HEAD handler.
+         *
+         * \lang simp-chinese
+         * @brief 注册 HEAD 处理器。
          */
         server &head(core::text::string_view pattern, handler_type handler);
-        /** @brief Registers a POST handler.
-         *  @brief 注册 POST 处理器。
+
+        /**
+         * \lang english
+         * @brief Registers a POST handler.
+         *
+         * \lang simp-chinese
+         * @brief 注册 POST 处理器。
          */
         server &post(core::text::string_view pattern, handler_type handler);
-        /** @brief Registers a PUT handler.
-         *  @brief 注册 PUT 处理器。
+
+        /**
+         * \lang english
+         * @brief Registers a PUT handler.
+         *
+         * \lang simp-chinese
+         * @brief 注册 PUT 处理器。
          */
         server &put(core::text::string_view pattern, handler_type handler);
-        /** @brief Registers a PATCH handler.
-         *  @brief 注册 PATCH 处理器。
+
+        /**
+         * \lang english
+         * @brief Registers a PATCH handler.
+         *
+         * \lang simp-chinese
+         * @brief 注册 PATCH 处理器。
          */
         server &patch(core::text::string_view pattern, handler_type handler);
-        /** @brief Registers a DELETE handler.
-         *  @brief 注册 DELETE 处理器。
+
+        /**
+         * \lang english
+         * @brief Registers a DELETE handler.
+         *
+         * \lang simp-chinese
+         * @brief 注册 DELETE 处理器。
          */
         server &delete_(core::text::string_view pattern, handler_type handler);
-        /** @brief Registers a OPTIONS handler.
-         *  @brief 注册 OPTIONS 处理器。
+
+        /**
+         * \lang english
+         * @brief Registers an OPTIONS handler.
+         *
+         * \lang simp-chinese
+         * @brief 注册 OPTIONS 处理器。
          */
         server &options(core::text::string_view pattern, handler_type handler);
-        /** @brief Binds the address and serves requests.
-         *  @brief 绑定地址并处理请求。
+
+        /**
+         * \lang english
+         * @brief Binds the address and serves requests.
+         *
+         * \lang simp-chinese
+         * @brief 绑定地址并处理请求。
          */
-        std::error_code listen_and_serve(const address &bind);
-        /** @brief Binds the address. Port zero requests an available port.
-         *  @brief 绑定地址。端口为零时请求分配可用端口。
+        std::error_code listen_and_serve(const address &endpoint);
+
+        /**
+         * \lang english
+         * @brief Binds the address. Port zero requests an available port.
+         *
+         * \lang simp-chinese
+         * @brief 绑定地址。端口为零时请求分配可用端口。
          */
         std::error_code bind(const address &bind);
-        /** @brief Returns the bound address.
-         *  @brief 返回已绑定的地址。
+
+        /**
+         * \lang english
+         * @brief Returns the bound address.
+         *
+         * \lang simp-chinese
+         * @brief 返回已绑定的地址。
          */
         RAINY_NODISCARD address local_address() const noexcept;
-        /** @brief Serves requests until stopped or an error occurs.
-         *  @brief 处理请求，直到服务停止或发生错误。
+
+        /**
+         * \lang english
+         * @brief Serves requests until stopped or an error occurs.
+         *
+         * \lang simp-chinese
+         * @brief 处理请求，直到服务停止或发生错误。
          */
         std::error_code serve();
-        /** @brief Requests that the server stop.
-         *  @brief 请求停止服务。
+
+        /**
+         * \lang english
+         * @brief Requests that the server stop.
+         *
+         * \lang simp-chinese
+         * @brief 请求停止服务。
          */
         void stop() noexcept;
 

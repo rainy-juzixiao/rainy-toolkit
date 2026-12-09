@@ -1,7 +1,6 @@
 #ifndef RAINY_NETWORKING_HTTP_HTTP2_CONNECTION_HPP
 #define RAINY_NETWORKING_HTTP_HTTP2_CONNECTION_HPP
 
-#include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/io/network/implements/deadline_stream.hpp>
 #include <rainy/networking/http/implements/backend.hpp>
 #include <rainy/networking/http/implements/http2/stream.hpp>
@@ -22,7 +21,7 @@ namespace rainy::networking::http::http2 {
         void stop() noexcept;
         void run(foundation::io::net::implements::deadline_stream &wire, const core::concurrency::atomic<bool> *shutdown = nullptr,
                  std::chrono::milliseconds grace = std::chrono::milliseconds{0}) noexcept;
-        void dispatch(implements::request_dispatch &handler);
+        void dispatch(const implements::request_dispatch &handler);
         bool dispatch_finished() const noexcept;
 
     private:

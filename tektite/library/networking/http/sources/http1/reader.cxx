@@ -4,8 +4,8 @@
 
 namespace rainy::networking::http::implements {
     template <typename Stream>
-    core::text::string read_head(Stream &stream, core::text::string &pending, std::error_code &error, const bool exact,
-                                 std::size_t limit = 65536) {
+    static core::text::string read_head(Stream &stream, core::text::string &pending, std::error_code &error, const bool exact,
+                                        const std::size_t limit = 65536) {
         error.clear();
         for (;;) {
             if (const auto end = pending.find("\r\n\r\n"); end != core::text::string::npos) {
@@ -35,11 +35,10 @@ namespace rainy::networking::http::implements {
     }
 
     template <typename Stream>
-    core::text::string read_line(Stream &stream, core::text::string &pending, std::error_code &error) {
+    static core::text::string read_line(Stream &stream, core::text::string &pending, std::error_code &error) {
         error.clear();
         for (;;) {
-            const auto end = pending.find("\r\n");
-            if (end != core::text::string::npos) {
+            if (const auto end = pending.find("\r\n"); end != core::text::string::npos) {
                 if (end + 2 > 65536) {
                     error = std::make_error_code(std::errc::message_size);
                     return {};
@@ -66,7 +65,7 @@ namespace rainy::networking::http::implements {
     }
 
     template <typename Stream>
-    core::text::string read_body(Stream &stream, core::text::string &pending, const std::size_t length, std::error_code &error) {
+    static core::text::string read_body(Stream &stream, core::text::string &pending, const std::size_t length, std::error_code &error) {
         error.clear();
         while (pending.size() < length) {
             char buffer[4096];
@@ -112,8 +111,7 @@ namespace rainy::networking::http::http1 {
     }
 
     bool parse_chunk_size(core::text::string_view line, std::size_t &length) {
-        const auto separator = line.find(';');
-        if (separator != core::text::string_view::npos) {
+        if (const auto separator = line.find(';'); separator != core::text::string_view::npos) {
             auto extensions = line.substr(separator);
             while (!extensions.empty()) {
                 while (!extensions.empty() && (extensions.front() == ' ' || extensions.front() == '\t')) {
@@ -197,14 +195,14 @@ namespace rainy::networking::http::http1 {
 }
 
 namespace rainy::networking::http::implements {
-    bool valid_trailer(core::text::string_view line) {
+    bool valid_trailer(const core::text::string_view line) {
         const auto colon = line.find(':');
         return colon != core::text::string_view::npos && is_token(line.substr(0, colon)) && is_field_value(line.substr(colon + 1));
     }
 
     template <typename Stream>
-    core::text::string read_chunked_body(http1::reader &reader, Stream &stream, std::error_code &error,
-                                         std::size_t limit = core::text::string::max_size()) {
+    static core::text::string read_chunked_body(http1::reader &reader, Stream &stream, std::error_code &error,
+                                                const std::size_t limit = core::text::string::max_size()) {
         core::text::string result;
         for (;;) {
             const auto line = reader.line(stream, error);
@@ -267,8 +265,8 @@ namespace rainy::networking::http::http1 {
 
 namespace rainy::networking::http::implements {
     template <typename Stream>
-    core::text::string read_until_eof(Stream &stream, core::text::string &pending, std::error_code &error,
-                                      std::size_t limit = core::text::string::max_size()) {
+    static core::text::string read_until_eof(Stream &stream, core::text::string &pending, std::error_code &error,
+                                             const std::size_t limit = core::text::string::max_size()) {
         error.clear();
         core::text::string result;
         if (pending.size() > limit) {
@@ -305,7 +303,8 @@ namespace rainy::networking::http::http1 {
 }
 
 namespace rainy::networking::http::http1 {
-    core::text::string reader::head(connection &stream, std::error_code &error, std::size_t limit, core::text::string_view prefix) {
+    core::text::string reader::head(connection &stream, std::error_code &error, const std::size_t limit,
+                                    const core::text::string_view prefix) {
         if (!prefix.empty()) {
             pending_.append(prefix.data(), prefix.size());
         }
@@ -316,15 +315,15 @@ namespace rainy::networking::http::http1 {
         return implements::read_line(stream, pending_, error);
     }
 
-    core::text::string reader::body(connection &stream, std::size_t length, std::error_code &error) {
+    core::text::string reader::body(connection &stream, const std::size_t length, std::error_code &error) {
         return implements::read_body(stream, pending_, length, error);
     }
 
-    core::text::string reader::chunked_body(connection &stream, std::error_code &error, std::size_t limit) {
+    core::text::string reader::chunked_body(connection &stream, std::error_code &error, const std::size_t limit) {
         return implements::read_chunked_body(*this, stream, error, limit);
     }
 
-    core::text::string reader::until_eof(connection &stream, std::error_code &error, std::size_t limit) {
+    core::text::string reader::until_eof(connection &stream, std::error_code &error, const std::size_t limit) {
         return implements::read_until_eof(stream, pending_, error, limit);
     }
 }

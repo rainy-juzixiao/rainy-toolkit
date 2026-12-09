@@ -1,13 +1,14 @@
 #include <rainy/networking/http/implements/http1/core.hpp>
 #include <rainy/networking/http/request.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http::implements {
     bool has_connection_option(const header_fields &headers, const core::text::string_view option) {
-        for (const auto &field: headers) {
-            if (field.name.to_lower_copy() != "connection") {
+        for (const auto &[name, value_]: headers) {
+            if (name.to_lower_copy() != "connection") {
                 continue;
             }
-            const auto lower = field.value.to_lower_copy();
+            const auto lower = value_.to_lower_copy();
             const auto value = core::text::string_view{lower.data(), lower.size()};
             std::size_t offset{};
             while (offset < value.size()) {
@@ -42,18 +43,19 @@ namespace rainy::networking::http::implements {
         headers.swap(decoded);
     }
 
-    struct parsed_fields {
-        header_fields headers;
-        core::text::string host;
-        bool has_host{};
-        std::size_t length{};
-        bool has_length{};
-        bool has_transfer_encoding{};
-        bool chunked{};
-    };
+    namespace {
+        struct parsed_fields {
+            header_fields headers;
+            core::text::string host;
+            bool has_host{};
+            std::size_t length{};
+            bool has_length{};
+            bool has_transfer_encoding{};
+            bool chunked{};
+        };
+    }
 
-
-    bool parse_fields(core::text::string_view head, core::text::string_view &start, parsed_fields &fields, std::error_code &error) {
+    static bool parse_fields(const core::text::string_view head, core::text::string_view &start, parsed_fields &fields, std::error_code &error) {
         error.clear();
         const auto first_end = head.find("\r\n");
         if (first_end == core::text::string_view::npos || head.size() < 4 || head.substr(head.size() - 4) != "\r\n\r\n") {
@@ -121,7 +123,7 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    bool parse_version(core::text::string_view text, http_version &version) noexcept {
+    static bool parse_version(const core::text::string_view text, http_version &version) noexcept {
         if (text == "HTTP/1.1") {
             version = http_version::http_1_1;
             return true;
@@ -132,12 +134,10 @@ namespace rainy::networking::http::implements {
         }
         return false;
     }
-
-
 }
 
 namespace rainy::networking::http::http1 {
-    bool parse_request_head(core::text::string_view head, request &message, std::size_t &length, bool &chunked,
+    bool parse_request_head(const core::text::string_view head, request &message, std::size_t &length, bool &chunked,
                             std::error_code &error) {
         implements::parsed_fields fields;
         core::text::string_view start;
@@ -224,7 +224,7 @@ namespace rainy::networking::http::http1 {
         return true;
     }
 
-    bool parse_response_head(core::text::string_view head, response &message, std::size_t &length, response_framing &framing,
+    bool parse_response_head(const core::text::string_view head, response &message, std::size_t &length, response_framing &framing,
                              const core::text::string_view request_method, std::error_code &error) {
         implements::parsed_fields fields;
         core::text::string_view start;

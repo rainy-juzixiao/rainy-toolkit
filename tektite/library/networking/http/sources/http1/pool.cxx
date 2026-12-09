@@ -23,7 +23,7 @@ namespace rainy::networking::http::http1 {
         }
     }
 
-    connection_pool::reservation::reservation(connection_pool &pool, const origin &key, implements::deadline limit,
+    connection_pool::reservation::reservation(connection_pool &pool, const origin &key, const implements::deadline limit,
                                               std::error_code &error) : pool_(pool), key_(key), held_(pool_.acquire(key_, limit)) {
         if (!held_) {
             error = std::make_error_code(std::errc::timed_out);
@@ -36,7 +36,7 @@ namespace rainy::networking::http::http1 {
         }
     }
 
-    bool connection_pool::acquire(const origin &key, implements::deadline limit) {
+    bool connection_pool::acquire(const origin &key, const implements::deadline limit) {
         foundation::concurrency::unique_lock lock(mutex_);
         for (;;) {
             if (std::chrono::steady_clock::now() >= limit) {
@@ -49,7 +49,7 @@ namespace rainy::networking::http::http1 {
                 }
             }
             if (position == active_.end()) {
-                active_.push_back({key, 1});
+                active_.push_back({key, 1}); // NOLINT
                 return true;
             }
             if (position->count < max_connections_per_origin) {
@@ -91,7 +91,7 @@ namespace rainy::networking::http::http1 {
         }
     }
 
-    void connection_pool::prune(implements::deadline now) {
+    void connection_pool::prune(const implements::deadline now) {
         auto it = idle_.begin();
         while (it != idle_.end()) {
             if (it->expires <= now) {
@@ -106,8 +106,7 @@ namespace rainy::networking::http::http1 {
         foundation::concurrency::unique_lock lock(mutex_);
         prune(std::chrono::steady_clock::now());
         for (auto i = idle_.size(); i > 0; --i) {
-            auto it = idle_.begin() + (i - 1);
-            if (same_origin(it->key, key)) {
+            if (const auto it = idle_.begin() + (i - 1); same_origin(it->key, key)) {
                 auto stream = utility::move(it->stream);
                 idle_.erase(it);
                 if (stream->reusable()) {
@@ -139,7 +138,7 @@ namespace rainy::networking::http::http1 {
             if (idle_.size() >= max_idle_connections) {
                 idle_.erase(idle_.begin());
             }
-            idle_.push_back({key, now + idle_timeout, utility::move(stream)});
+            idle_.push_back({key, now + idle_timeout, utility::move(stream)}); // NOLINT
             changed_.notify_one();
         }
     }

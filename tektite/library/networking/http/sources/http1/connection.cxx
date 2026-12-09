@@ -8,14 +8,15 @@ namespace rainy::networking::http::http1 {
 
     std::error_code listener::bind(const address &requested, address &bound) {
         foundation::io::net::implements::transport_address actual;
-        const auto error = deadline_listener::bind({requested.host, requested.port}, actual);
+        const auto error = deadline_listener::bind({requested.host, requested.port}, actual); // NOLINT
         if (!error) {
-            bound = {utility::move(actual.host), actual.port};
+            bound = {utility::move(actual.host), actual.port}; // NOLINT
         }
         return error;
     }
 
-    core::memory::nebula_ptr<connection> listener::accept(const core::concurrency::atomic<bool> &stop, implements::deadline limit,
+    core::memory::nebula_ptr<connection> listener::accept(const core::concurrency::atomic<bool> &stop,
+                                                          const implements::deadline limit,
                                                           std::error_code &error) {
         auto stream = core::memory::make_nebula<connection>();
         error = deadline_listener::accept(*stream, stop, limit);
@@ -28,7 +29,7 @@ namespace rainy::networking::http::http1 {
         context.set_verify_mode(options.verify_peer ? foundation::io::net::ssl::verify_mode::peer
                                                     : foundation::io::net::ssl::verify_mode::none);
         if (options.verify_peer) {
-            if (auto error = foundation::io::net::implements::load_tls_trust(context, options.ca_file)) {
+            if (const auto error = foundation::io::net::implements::load_tls_trust(context, options.ca_file)) {
                 return error;
             }
         }
@@ -47,7 +48,7 @@ namespace rainy::networking::http::http1 {
         if (options.require_client_certificate) {
             context.set_verify_mode(foundation::io::net::ssl::verify_mode::peer |
                                     foundation::io::net::ssl::verify_mode::fail_if_no_peer_cert);
-            if (auto error = foundation::io::net::implements::load_tls_trust(context, options.ca_file)) {
+            if (const auto error = foundation::io::net::implements::load_tls_trust(context, options.ca_file)) {
                 return error;
             }
         }

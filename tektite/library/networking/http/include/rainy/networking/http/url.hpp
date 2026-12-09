@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 rainy-juzixiao
+* Copyright 2026 rainy-juzixiao
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,8 +19,17 @@
 #include <system_error>
 
 namespace rainy::networking::http {
-    /** @brief Parses an HTTP(S) URL or an origin-relative path. Fragments are discarded.
-     *  @brief 解析 HTTP(S) URL 或以斜杠开头的相对路径，忽略片段标识符。
+    /**
+     * \lang english
+     * @brief Parses an HTTP(S) URL or an origin-relative path. Fragments are discarded.
+     *
+     * On success, returns the decomposed request target and clears the error
+     * code. On failure, returns an empty target and sets the error code.
+     *
+     * \lang simp-chinese
+     * @brief 解析 HTTP(S) URL 或以斜杠开头的相对路径，忽略片段标识符。
+     *
+     * 成功时返回分解后的请求目标并清除错误码；失败时返回空目标并设置错误码。
      */
     RAINY_NODISCARD RAINY_TOOLKIT_API request_target parse_url(core::text::string_view text, std::error_code &error);
 }

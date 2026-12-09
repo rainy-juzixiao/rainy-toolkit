@@ -28,7 +28,7 @@ namespace rainy::networking::http::http2 {
         };
 
         struct endpoint {
-            endpoint(const request_target &target) :
+            explicit endpoint(const request_target &target) :
                 scheme(target.scheme()), host(target.host()),
                 port(target.port() ? *target.port() : static_cast<std::uint16_t>(scheme == "https" ? 443 : 80)) {
             }
@@ -54,7 +54,7 @@ namespace rainy::networking::http::http2 {
                 options_(utility::move(options)), http1_(http1::make_client_backend(http1_options(options_))) {
             }
 
-            result send(const request &message, implements::deadline limit) override {
+            result send(const request &message, const implements::deadline limit) override {
                 if (std::chrono::steady_clock::now() >= limit) {
                     return std::make_error_code(std::errc::timed_out);
                 }
@@ -67,10 +67,10 @@ namespace rainy::networking::http::http2 {
                 if (!forced && (target.scheme() == "http" || message.version() == http_version::http_1_0)) {
                     return send_http1(message, limit);
                 }
-                auto origin = endpoint_for(target);
+                const auto origin = endpoint_for(target);
                 bool fallback = false;
                 std::error_code error;
-                auto driver = connection_for(*origin, target, forced, limit, fallback, error);
+                const auto driver = connection_for(*origin, target, forced, limit, fallback, error);
                 if (error) {
                     return error;
                 }
@@ -82,8 +82,8 @@ namespace rainy::networking::http::http2 {
             }
 
             void close_idle() noexcept override {
-                core::collections::vector<core::memory::shared_ptr<connection_driver>> closed;
                 try {
+                    core::collections::vector<core::memory::shared_ptr<connection_driver>> closed;
                     foundation::concurrency::unique_lock registry_lock(mutex_);
                     for (const auto &origin: endpoints_) {
                         foundation::concurrency::unique_lock entry_lock(origin->mutex);
@@ -108,7 +108,7 @@ namespace rainy::networking::http::http2 {
                 return options;
             }
 
-            result send_http1(const request &message, implements::deadline limit) {
+            result send_http1(const request &message, const implements::deadline limit) {
                 auto result = http1_->send(message, limit);
                 if (result) {
                     version_.store(result->version());
@@ -128,8 +128,8 @@ namespace rainy::networking::http::http2 {
                 return entry;
             }
 
-            core::memory::shared_ptr<connection_driver> dial(const endpoint &origin, const request_target &target, bool forced,
-                                                             implements::deadline limit, bool &fallback, std::error_code &error) {
+            core::memory::shared_ptr<connection_driver> dial(const endpoint &origin, const request_target &target, const bool forced,
+                                                             const implements::deadline limit, bool &fallback, std::error_code &error) {
                 auto wire = core::memory::make_nebula<http1::connection>();
                 wire->set_deadline(limit);
                 if ((error = wire->connect(origin.host, origin.port))) {
@@ -150,8 +150,7 @@ namespace rainy::networking::http::http2 {
                                                  options_.tls.verify_hostname, {}))) {
                         return {};
                     }
-                    const auto protocol = wire->negotiated_protocol();
-                    if (protocol != "h2") {
+                    if (const auto protocol = wire->negotiated_protocol(); protocol != "h2") {
                         if (forced || (!protocol.empty() && protocol != "http/1.1")) {
                             error = std::make_error_code(std::errc::protocol_not_supported);
                             return {};
@@ -172,10 +171,10 @@ namespace rainy::networking::http::http2 {
                 return core::memory::make_shared<connection_driver>(utility::move(wire), options_);
             }
 
-            core::memory::shared_ptr<connection_driver> connection_for(endpoint &origin, const request_target &target, bool forced,
-                                                                       implements::deadline limit, bool &fallback,
+            core::memory::shared_ptr<connection_driver> connection_for(endpoint &origin, const request_target &target,
+                                                                       const bool forced,
+                                                                       const implements::deadline limit, bool &fallback,
                                                                        std::error_code &error) {
-                core::memory::shared_ptr<connection_driver> retired;
                 {
                     foundation::concurrency::unique_lock lock(origin.mutex);
                     const auto ready = [&] { return !origin.connecting; };
@@ -192,7 +191,7 @@ namespace rainy::networking::http::http2 {
                         error = std::make_error_code(std::errc::connection_aborted);
                         return {};
                     }
-                    retired = utility::move(origin.driver);
+                    core::memory::shared_ptr<connection_driver> retired = utility::move(origin.driver);
                     if (!forced && origin.use_http1) {
                         fallback = true;
                         return {};
