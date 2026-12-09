@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #ifndef RAINY_NETWORKING_HTTP_HTTP1_CONNECTION_HPP
 #define RAINY_NETWORKING_HTTP_HTTP1_CONNECTION_HPP
 
@@ -54,7 +69,7 @@ namespace rainy::networking::http::http1 {
     core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options);
     void seed_client_connection(implements::client_backend &backend, const request_target &target,
                                 core::memory::nebula_ptr<connection> stream);
-    using multiplexed_dispatch = void (*)(foundation::io::net::implements::deadline_stream &wire,
+    using multiplexed_dispatch = bool (*)(foundation::io::net::implements::deadline_stream &wire,
                                           core::memory::shared_ptr<implements::request_dispatch> dispatcher,
                                           const server_options &options, const core::concurrency::atomic<bool> &shutdown,
                                           bool preface_received);

@@ -23,13 +23,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Parses an HTTP(S) URL or an origin-relative path. Fragments are discarded.
      *
-     * On success, returns the decomposed request target and clears the error
+     * @brief On success, returns the decomposed request target and clears the error
      * code. On failure, returns an empty target and sets the error code.
      *
      * \lang simp-chinese
      * @brief 解析 HTTP(S) URL 或以斜杠开头的相对路径，忽略片段标识符。
      *
-     * 成功时返回分解后的请求目标并清除错误码；失败时返回空目标并设置错误码。
+     * @brief 成功时返回分解后的请求目标并清除错误码；失败时返回空目标并设置错误码。
      */
     RAINY_NODISCARD RAINY_TOOLKIT_API request_target parse_url(core::text::string_view text, std::error_code &error);
 }

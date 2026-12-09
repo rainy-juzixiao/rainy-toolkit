@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include <rainy/networking/http/implements/http1/connection.hpp>
 
 namespace rainy::networking::http::http1 {
@@ -44,14 +59,18 @@ namespace rainy::networking::http::http1 {
 
     std::error_code configure_tls(foundation::io::net::ssl::context &context, const server_tls_options &options) {
 #if RAINY_HAS_OPENSSL
-        context.set_alpn_protos({"http/1.1"});
-        if (options.require_client_certificate) {
-            context.set_verify_mode(foundation::io::net::ssl::verify_mode::peer |
-                                    foundation::io::net::ssl::verify_mode::fail_if_no_peer_cert);
+        if (options.require_client_certificate && options.ca_file.empty()) {
+            return foundation::io::net::implements::make_error_code(foundation::io::net::implements::transport_error::tls_failure);
+        }
+        if (!options.ca_file.empty()) {
             if (const auto error = foundation::io::net::implements::load_tls_trust(context, options.ca_file)) {
                 return error;
             }
         }
+        context.set_verify_mode(options.require_client_certificate
+                                    ? foundation::io::net::ssl::verify_mode::peer |
+                                          foundation::io::net::ssl::verify_mode::fail_if_no_peer_cert
+                                    : foundation::io::net::ssl::verify_mode::none);
         return foundation::io::net::implements::load_tls_identity(context, options.certificate_chain_file, options.private_key_file,
                                                                   true);
 #else

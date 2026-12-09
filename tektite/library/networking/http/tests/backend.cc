@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include <catch2/catch_test_macros.hpp>
 #include <rainy/core/text/charconv.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
@@ -456,7 +471,6 @@ TEST_CASE("HTTP shutdown interrupts the connection when its handler exceeds the 
         handler_started = changed.wait_for(lock, std::chrono::seconds{1}, [&] { return entered; });
     }
     server.service.stop();
-    server.worker.join();
     requester.join();
 
     bool handler_finished = false;
@@ -466,6 +480,7 @@ TEST_CASE("HTTP shutdown interrupts the connection when its handler exceeds the 
         changed.notify_all();
         handler_finished = changed.wait_for(lock, std::chrono::seconds{1}, [&] { return finished; });
     }
+    server.worker.join();
     CHECK(handler_started);
     CHECK(handler_finished);
     CHECK_FALSE(server.serve_error);

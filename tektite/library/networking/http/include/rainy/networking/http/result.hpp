@@ -81,6 +81,13 @@ namespace rainy::networking::http {
          * @brief 访问响应。存在错误时抛出异常。
          */
         RAINY_NODISCARD response &operator*() &;
+        /**
+         * \lang english
+         * @brief Returns a read-only response reference and throws if an error is present.
+         *
+         * \lang simp-chinese
+         * @brief 返回只读响应引用，存在错误时抛出异常。
+         */
         RAINY_NODISCARD const response &operator*() const &;
 
         /**
@@ -91,6 +98,13 @@ namespace rainy::networking::http {
          * @brief 返回响应指针，存在错误时返回空指针。
          */
         RAINY_NODISCARD response *operator->() noexcept;
+        /**
+         * \lang english
+         * @brief Returns a read-only response pointer or null if an error is present.
+         *
+         * \lang simp-chinese
+         * @brief 返回只读响应指针，存在错误时返回空指针。
+         */
         RAINY_NODISCARD const response *operator->() const noexcept;
 
     private:

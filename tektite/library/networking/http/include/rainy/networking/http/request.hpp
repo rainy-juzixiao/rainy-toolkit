@@ -38,13 +38,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Holds the decomposed components of an HTTP request target.
      *
-     * Stores the scheme, host, optional port, path, query, and target form,
+     * @brief Stores the scheme, host, optional port, path, query, and target form,
      * and provides fluent setters plus accessors for each component.
      *
      * \lang simp-chinese
      * @brief 保存 HTTP 请求目标分解后的各个组成部分。
      *
-     * 保存协议、主机、可选端口、路径、查询串以及目标形式，
+     * @brief 保存协议、主机、可选端口、路径、查询串以及目标形式，
      * 并为每个组成部分提供链式设置函数和访问器。
      */
     class RAINY_TOOLKIT_API request_target {
@@ -200,13 +200,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Represents an HTTP request.
      *
-     * Holds the method, target, version, headers, body, and path parameters,
+     * @brief Holds the method, target, version, headers, body, and path parameters,
      * and provides accessors together with header and path-parameter lookup.
      *
      * \lang simp-chinese
      * @brief 表示一个 HTTP 请求。
      *
-     * 保存请求方法、目标、版本、头字段、请求体和路径参数，
+     * @brief 保存请求方法、目标、版本、头字段、请求体和路径参数，
      * 并提供访问器以及头字段和路径参数的查找功能。
      */
     class RAINY_TOOLKIT_API request {

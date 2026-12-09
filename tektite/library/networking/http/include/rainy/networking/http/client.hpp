@@ -25,13 +25,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Configures client certificates and peer verification.
      *
-     * Holds the CA file, client certificate, private key, server name,
+     * @brief Holds the CA file, client certificate, private key, server name,
      * and peer/hostname verification switches used by the client.
      *
      * \lang simp-chinese
      * @brief 配置客户端证书和对端验证。
      *
-     * 保存客户端使用的 CA 文件、客户端证书、私钥、服务器名称，
+     * @brief 保存客户端使用的 CA 文件、客户端证书、私钥、服务器名称，
      * 以及对端验证和主机名验证开关。
      */
     struct client_tls_options {
@@ -60,13 +60,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Configures HTTP requests made by the client.
      *
-     * Aggregates protocol policy, redirect policy, timeout, response body
+     * @brief Aggregates protocol policy, redirect policy, timeout, response body
      * size limit, and TLS options for a client instance.
      *
      * \lang simp-chinese
      * @brief 配置客户端发出的 HTTP 请求。
      *
-     * 聚合客户端实例使用的协议策略、重定向策略、超时时间、
+     * @brief 聚合客户端实例使用的协议策略、重定向策略、超时时间、
      * 响应体大小上限以及 TLS 选项。
      */
     struct client_options {
@@ -131,6 +131,13 @@ namespace rainy::networking::http {
          * @brief 转移客户端状态的所有权。
          */
         client(client &&right) noexcept;
+        /**
+         * \lang english
+         * @brief Transfers ownership from another client.
+         *
+         * \lang simp-chinese
+         * @brief 从另一个客户端转移所有权。
+         */
         client &operator=(client &&right) noexcept;
 
         client(const client &) = delete;

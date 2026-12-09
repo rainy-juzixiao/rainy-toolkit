@@ -21,8 +21,16 @@
 #include <rainy/core/text/string.hpp>
 
 namespace rainy::networking::http {
-    /** @brief Selects the acceptable HTTP version.
-     *  @brief 选择可用的 HTTP 版本。
+    /**
+     * \lang english
+     * @brief Selects the permitted HTTP versions.
+     *
+     * @brief Automatic mode selects a supported version for each connection.
+     *
+     * \lang simp-chinese
+     * @brief 选择允许使用的 HTTP 版本。
+     *
+     * @brief 自动模式为每条连接选择支持的版本。
      */
     enum class protocol_policy {
         automatic,
@@ -30,8 +38,16 @@ namespace rainy::networking::http {
         http_2_only
     };
 
-    /** @brief Identifies a host and port.
-     *  @brief 指定主机和端口。
+    /**
+     * \lang english
+     * @brief Identifies an HTTP endpoint.
+     *
+     * @brief When binding a server, port zero requests an available port.
+     *
+     * \lang simp-chinese
+     * @brief 标识 HTTP 端点。
+     *
+     * @brief 服务端绑定时，端口为零表示请求分配可用端口。
      */
     struct address {
         core::text::string host;

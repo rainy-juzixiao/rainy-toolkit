@@ -45,12 +45,14 @@ namespace rainy::foundation::io::net::implements {
         core::text::string_view negotiated_protocol() const noexcept;
         void interrupt() const noexcept;
         void close() noexcept;
+        void abort() noexcept;
         io_count read_some(mutable_buffer buffer, std::error_code &error) noexcept;
         io_count write_some(const_buffer buffer, std::error_code &error) noexcept;
 
     private:
         friend class deadline_listener;
 
+        void close(bool notify_peer) noexcept;
         io_count transfer(void *buffer, io_count size, bool write, std::error_code &error) noexcept;
         std::error_code check_deadline() const noexcept;
 

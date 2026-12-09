@@ -23,13 +23,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Enumerates common HTTP content (media) types.
      *
-     * Includes the most frequently used media types plus an @c unknown value
+     * @brief Includes the most frequently used media types plus an @c unknown value
      * used when a type cannot be recognized.
      *
      * \lang simp-chinese
      * @brief 枚举常见的 HTTP 内容（媒体）类型。
      *
-     * 包含最常用的媒体类型，以及类型无法识别时使用的 @c unknown 值。
+     * @brief 包含最常用的媒体类型，以及类型无法识别时使用的 @c unknown 值。
      */
     enum class content_type {
         text_html,
@@ -59,13 +59,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Returns the media type string for a content type.
      *
-     * Maps the given content type to its media type, or returns an empty view
+     * @brief Maps the given content type to its media type, or returns an empty view
      * for @c unknown.
      *
      * \lang simp-chinese
      * @brief 返回内容类型对应的媒体类型字符串。
      *
-     * 将给定内容类型映射为其媒体类型，@c unknown 时返回空视图。
+     * @brief 将给定内容类型映射为其媒体类型，@c unknown 时返回空视图。
      */
     RAINY_NODISCARD constexpr core::text::string_view content_type_to_str(content_type type) noexcept {
         switch (type) {
@@ -109,14 +109,14 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Parses a media type string into a content type.
      *
-     * Matches the given string against the known media types, ignoring ASCII
+     * @brief Matches the given string against the known media types, ignoring ASCII
      * case and any parameters following the first @c ';' separator, and returns
      * @c unknown when no match is found.
      *
      * \lang simp-chinese
      * @brief 将媒体类型字符串解析为内容类型。
      *
-     * 将给定字符串与已知媒体类型匹配，忽略 ASCII 大小写以及首个 @c ';'
+     * @brief 将给定字符串与已知媒体类型匹配，忽略 ASCII 大小写以及首个 @c ';'
      * 之后的参数，无匹配时返回 @c unknown。
      */
     RAINY_NODISCARD constexpr content_type string_to_content_type(core::text::string_view str) noexcept {

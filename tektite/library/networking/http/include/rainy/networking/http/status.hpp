@@ -22,13 +22,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Enumerates HTTP status codes.
      *
-     * The enumerators are grouped by their response class: 1xx informational,
+     * @brief The enumerators are grouped by their response class: 1xx informational,
      * 2xx success, 3xx redirect, 4xx client error, and 5xx server error.
      *
      * \lang simp-chinese
      * @brief 枚举 HTTP 状态码。
      *
-     * 枚举值按其响应类别分组：1xx 信息响应、2xx 成功、3xx 重定向、
+     * @brief 枚举值按其响应类别分组：1xx 信息响应、2xx 成功、3xx 重定向、
      * 4xx 客户端错误以及 5xx 服务端错误。
      */
     enum class http_code {
@@ -112,13 +112,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Returns the reason phrase for an HTTP status code.
      *
-     * Maps the given status code to its standard reason phrase, or returns an
+     * @brief Maps the given status code to its standard reason phrase, or returns an
      * empty view when the code is not recognized.
      *
      * \lang simp-chinese
      * @brief 返回 HTTP 状态码对应的原因短语。
      *
-     * 将给定状态码映射为标准原因短语，无法识别时返回空视图。
+     * @brief 将给定状态码映射为标准原因短语，无法识别时返回空视图。
      */
     RAINY_NODISCARD constexpr core::text::string_view http_code_to_msg(http_code code) noexcept {
         switch (code) {

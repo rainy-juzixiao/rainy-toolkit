@@ -27,13 +27,13 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Configures the server certificate and client verification.
      *
-     * Holds the certificate chain, private key, CA file, and the flag that
-     * controls whether a client certificate is required.
+     * @brief Binding requires a certificate chain and private key. Requiring a
+     * client certificate also requires a CA file.
      *
      * \lang simp-chinese
      * @brief 配置服务端证书和客户端验证。
      *
-     * 保存证书链、私钥、CA 文件，以及控制是否要求客户端证书的开关。
+     * @brief 绑定时必须提供证书链和私钥。要求客户端证书时还必须提供 CA 文件。
      */
     struct server_tls_options {
         core::text::string certificate_chain_file;
@@ -46,20 +46,34 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Configures server limits and security.
      *
-     * Aggregates protocol policy, optional TLS options, timeouts, and header
+     * @brief Aggregates protocol policy, optional TLS options, timeouts, and header
      * and body size limits for a server instance.
      *
      * \lang simp-chinese
      * @brief 配置服务端的限制和安全选项。
      *
-     * 聚合服务端实例使用的协议策略、可选的 TLS 选项、各类超时时间，
+     * @brief 聚合服务端实例使用的协议策略、可选的 TLS 选项、各类超时时间，
      * 以及请求头和请求体的大小限制。
      */
     struct server_options {
         protocol_policy protocol{protocol_policy::automatic};
+        /**
+         * \lang english
+         * @brief Enables HTTPS when set and plain HTTP when empty.
+         *
+         * \lang simp-chinese
+         * @brief 有值时启用 HTTPS，空值时使用明文 HTTP。
+         */
         core::container::optional<server_tls_options> tls{};
         std::chrono::milliseconds request_timeout{30000};
         std::chrono::milliseconds idle_timeout{60000};
+        /**
+         * \lang english
+         * @brief Sets the grace period for in-flight network operations before interrupting their connections.
+         *
+         * \lang simp-chinese
+         * @brief 设置中断连接前留给在途网络操作的宽限期。
+         */
         std::chrono::milliseconds shutdown_timeout{5000};
         std::size_t max_request_header_size{64u * 1024u};
         std::size_t max_request_body_size{16u * 1024u * 1024u};
@@ -109,6 +123,13 @@ namespace rainy::networking::http {
          * @brief 转移服务端状态的所有权。
          */
         server(server &&right) noexcept;
+        /**
+         * \lang english
+         * @brief Transfers ownership from another server.
+         *
+         * \lang simp-chinese
+         * @brief 从另一个服务端转移所有权。
+         */
         server &operator=(server &&right) noexcept;
 
         server(const server &) = delete;
@@ -217,8 +238,13 @@ namespace rainy::networking::http {
          * \lang english
          * @brief Serves requests until stopped or an error occurs.
          *
+         * @brief On shutdown, the server interrupts connections that exceed the
+         * grace period and waits for synchronous handlers to return.
+         *
          * \lang simp-chinese
          * @brief 处理请求，直到服务停止或发生错误。
+         *
+         * @brief 停止时会中断超过宽限期的连接，并等待同步处理器返回。
          */
         std::error_code serve();
 

@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
@@ -120,10 +135,11 @@ namespace rainy::networking::http {
     }
 
     struct server::state {
-        explicit state(const server_options &options) : backend(implements::protocols().make_server(options, error)) {
+        explicit state(server_options configuration) : options(utility::move(configuration)) {
         }
 
-        foundation::concurrency::mutex mutex;
+        const server_options options;
+        mutable foundation::concurrency::mutex mutex;
         route_table routes;
         std::error_code error;
         core::memory::nebula_ptr<implements::server_backend> backend;
@@ -189,23 +205,36 @@ namespace rainy::networking::http {
         if (!state_) {
             return std::make_error_code(std::errc::not_connected);
         }
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        if (!state_->backend) {
+            state_->backend = implements::protocols().make_server(state_->options, state_->error);
+        }
         return state_->backend ? state_->backend->bind(bind) : state_->error;
     }
 
     address server::local_address() const noexcept {
-        return state_ && state_->backend ? state_->backend->local_address() : address{};
+        if (!state_) {
+            return {};
+        }
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        return state_->backend ? state_->backend->local_address() : address{};
     }
 
     std::error_code server::serve() {
-        if (!state_ || !state_->backend) {
-            return state_ ? state_->error : std::make_error_code(std::errc::not_connected);
+        if (!state_) {
+            return std::make_error_code(std::errc::not_connected);
         }
         route_table snapshot;
+        implements::server_backend *backend;
         {
             foundation::concurrency::unique_lock lock(state_->mutex);
+            backend = state_->backend.get();
+            if (!backend) {
+                return state_->error ? state_->error : std::make_error_code(std::errc::not_connected);
+            }
             snapshot = state_->routes;
         }
-        return state_->backend->serve([routes = utility::move(snapshot)](request &message) {
+        return backend->serve([routes = utility::move(snapshot)](request &message) {
             route_ptr selected;
             auto fallback = dispatch_request(routes, message, message.path_params_, selected);
             return selected ? selected->handler(message) : fallback;
@@ -213,8 +242,11 @@ namespace rainy::networking::http {
     }
 
     void server::stop() noexcept {
-        if (state_ && state_->backend) {
-            state_->backend->stop();
+        if (state_) {
+            foundation::concurrency::unique_lock lock(state_->mutex);
+            if (state_->backend) {
+                state_->backend->stop();
+            }
         }
     }
 }

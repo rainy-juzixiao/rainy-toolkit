@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
@@ -59,6 +74,12 @@ namespace rainy::networking::http::http1 {
             implements::deadline expires;
         };
 
+        enum class connection_action {
+            keep,
+            close,
+            abort
+        };
+
         struct server_run {
             server_run(server_options configuration, core::memory::shared_ptr<foundation::io::net::ssl::context> tls_context,
                        implements::request_dispatch dispatcher, const multiplexed_dispatch alternative) :
@@ -72,31 +93,34 @@ namespace rainy::networking::http::http1 {
                     foundation::concurrency::unique_lock lock(mutex);
                     if (!stopping.exchange(true)) {
                         shutdown_limit = foundation::io::net::implements::after(options.shutdown_timeout);
-                        queue.clear();
-                        idle.clear();
                     }
                 }
                 ready.notify_all();
             }
 
-            bool handle(connection &stream) const {
+            connection_action handle(connection &stream) const {
                 stream.set_cancel_flag(force);
                 stream.set_deadline(foundation::io::net::implements::after(options.request_timeout));
-                if (tls && !stream.encrypted() && stream.handshake(*tls, {}, false, {})) {
-                    return false;
+                if (tls && !stream.encrypted()) {
+                    if (const auto error = stream.handshake(*tls, {}, false, {})) {
+                        return connection_action::abort;
+                    }
                 }
                 if (stopping.load()) {
-                    return false;
+                    return connection_action::close;
                 }
-                const auto protocol = stream.negotiated_protocol();
-                if (multiplex && (protocol == "h2" || (!tls && options.protocol == protocol_policy::http_2_only))) {
-                    multiplex(stream, dispatch, options, stopping, false);
-                    return false;
+                if (tls) {
+                    const auto protocol = stream.negotiated_protocol();
+                    if (protocol == "h2") {
+                        return multiplex && multiplex(stream, dispatch, options, stopping, false)
+                                   ? connection_action::close : connection_action::abort;
+                    }
+                    if (options.protocol == protocol_policy::http_2_only || (!protocol.empty() && protocol != "http/1.1")) {
+                        return connection_action::abort;
+                    }
+                } else if (options.protocol == protocol_policy::http_2_only) {
+                    return multiplex(stream, dispatch, options, stopping, false) ? connection_action::close : connection_action::abort;
                 }
-                if (options.protocol == protocol_policy::http_2_only || (!protocol.empty() && protocol != "http/1.1")) {
-                    return false;
-                }
-                // The request timeout starts on the first newly received bytes.
                 stream.set_request_deadline(foundation::io::net::implements::after(options.idle_timeout), options.request_timeout,
                                             stopping);
                 std::error_code error;
@@ -105,13 +129,12 @@ namespace rainy::networking::http::http1 {
                 core::text::string_view prefix;
                 if (multiplex && !tls && !stream.cleartext_protocol_selected) {
                     stream.cleartext_protocol_selected = true;
-                    // Read only as far as the preface so HTTP/2 frames remain on the wire.
                     std::size_t size = 0;
                     while (size < preface.size()) {
                         const auto count =
                             stream.read_some(foundation::io::mutable_buffer{prefix_bytes + size, preface.size() - size}, error);
                         if (error) {
-                            return false;
+                            return connection_action::abort;
                         }
                         size += count;
                         prefix = {prefix_bytes, size};
@@ -121,19 +144,23 @@ namespace rainy::networking::http::http1 {
                     }
                     if (prefix == preface) {
                         stream.finish_waiting_for_request();
-                        multiplex(stream, dispatch, options, stopping, true);
-                        return false;
+                        return multiplex(stream, dispatch, options, stopping, true) ? connection_action::close
+                                                                                    : connection_action::abort;
                     }
                 }
                 const auto head = stream.input.head(stream, error, options.max_request_header_size, prefix);
                 stream.finish_waiting_for_request();
                 if (error) {
+                    if (error == std::errc::not_connected ||
+                        (error == std::errc::operation_canceled && stopping.load() && !force.load())) {
+                        return connection_action::close;
+                    }
                     if (error == std::errc::message_size) {
                         reject(stream, http_code::request_header_fields_too_large, http_version::http_1_1);
                     } else if (error == std::errc::protocol_error) {
                         reject(stream, http_code::bad_request, http_version::http_1_1);
                     }
-                    return false;
+                    return connection_action::abort;
                 }
                 request message;
                 std::size_t length{};
@@ -141,26 +168,26 @@ namespace rainy::networking::http::http1 {
                 if (!parse_request_head(view(head), message, length, chunked, error)) {
                     reject(stream, error == std::errc::protocol_not_supported ? http_code::not_implemented : http_code::bad_request,
                            http_version::http_1_1);
-                    return false;
+                    return connection_action::abort;
                 }
                 const auto version = message.version();
                 if (message.method() == "CONNECT") {
                     reject(stream, http_code::method_not_allowed, version);
-                    return false;
+                    return connection_action::abort;
                 }
                 if (length > options.max_request_body_size) {
                     reject(stream, http_code::payload_too_large, version);
-                    return false;
+                    return connection_action::abort;
                 }
                 if (const auto expect = message.header("Expect"); !expect.empty()) {
                     if (version != http_version::http_1_1 || !implements::ascii_iequals(expect, "100-continue")) {
                         reject(stream, http_code::expectation_failed, version);
-                        return false;
+                        return connection_action::abort;
                     }
                     if (chunked || length != 0) {
                         if (const core::text::string interim = "HTTP/1.1 100 Continue\r\n\r\n";
                             write_wire(stream, interim, error) != interim.size() || error) {
-                            return false;
+                            return connection_action::abort;
                         }
                     }
                 }
@@ -171,7 +198,7 @@ namespace rainy::networking::http::http1 {
                         reject(stream, error == std::errc::message_size ? http_code::payload_too_large : http_code::bad_request,
                                version);
                     }
-                    return false;
+                    return connection_action::abort;
                 }
 
                 message.body(view(body));
@@ -198,12 +225,12 @@ namespace rainy::networking::http::http1 {
                 const auto wire = encode_response(reply, view(message.method()), error);
                 if (error) {
                     reject(stream, http_code::internal_server_error, version);
-                    return false;
+                    return connection_action::abort;
                 }
-                if (write_wire(stream, wire, error) != wire.size() || error || close) {
-                    return false;
+                if (write_wire(stream, wire, error) != wire.size() || error) {
+                    return connection_action::abort;
                 }
-                return true;
+                return close ? connection_action::close : connection_action::keep;
             }
 
             void park(core::memory::nebula_ptr<connection> stream) {
@@ -219,6 +246,7 @@ namespace rainy::networking::http::http1 {
                 const auto now = std::chrono::steady_clock::now();
                 while (position != idle.end()) {
                     if (position->expires <= now) {
+                        position->stream->abort();
                         position = idle.erase(position);
                     } else if (queue.size() < queue_limit && position->stream->readable()) {
                         queue.push_back(utility::move(position->stream));
@@ -243,22 +271,26 @@ namespace rainy::networking::http::http1 {
                         queue.erase(queue.begin());
                         active.push_back(stream.get());
                     }
-                    bool keep = false;
+                    auto action = connection_action::abort;
                     try {
-                        keep = handle(*stream);
+                        action = handle(*stream);
                     } catch (...) {
-                        // A connection or handler failure must not end the accept loop.
                     }
                     {
                         foundation::concurrency::unique_lock lock(mutex);
+                        if (action == connection_action::abort || force.load()) {
+                            stream->abort();
+                            action = connection_action::abort;
+                        } else if (action == connection_action::close) {
+                            stream->close();
+                        }
                         const auto it = core::algorithm::find(active.begin(), active.end(), stream.get());
                         active.erase(it);
                     }
-                    if (keep) {
+                    if (action == connection_action::keep) {
                         try {
                             park(utility::move(stream));
                         } catch (...) {
-                            // A connection that cannot be queued is closed by its owner.
                         }
                     }
                 }
@@ -355,6 +387,8 @@ namespace rainy::networking::http::http1 {
                 }
 
                 foundation::concurrency::unique_lock lock(run->mutex);
+                run->queue.clear();
+                run->idle.clear();
                 const auto all_finished = [&] { return run->workers == 0; };
                 bool finished = true;
                 if (run->shutdown_limit == implements::deadline::max()) {
@@ -363,8 +397,6 @@ namespace rainy::networking::http::http1 {
                     finished = run->ready.wait_until(lock, run->shutdown_limit, all_finished);
                 }
                 if (!finished) {
-                    // A synchronous user handler may still be executing. It owns the run
-                    // through its worker, so it can finish without accessing the backend.
                     run->force.store(true);
                     for (const auto *stream: run->active) {
                         stream->interrupt();
@@ -372,11 +404,7 @@ namespace rainy::networking::http::http1 {
                 }
                 lock.unlock();
                 for (auto &thread: threads) {
-                    if (finished) {
-                        thread.join();
-                    } else {
-                        thread.detach();
-                    }
+                    thread.join();
                 }
                 {
                     foundation::concurrency::unique_lock state_lock(mutex_);
@@ -429,6 +457,8 @@ namespace rainy::networking::http::http1 {
                     tls->set_alpn_protos({"h2", "http/1.1"});
                 } else if (options.protocol == protocol_policy::http_2_only) {
                     tls->set_alpn_protos({"h2"});
+                } else {
+                    tls->set_alpn_protos({"http/1.1"});
                 }
             } catch (const std::system_error &) {
                 error =

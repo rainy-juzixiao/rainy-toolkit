@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/networking/http/implements/http1/core.hpp>
@@ -349,7 +364,6 @@ namespace rainy::networking::http::http2 {
                     target.incoming_response.body(target.incoming_body);
                 }
                 target.completed = true;
-                // An early final response can terminate an upload without replaying it.
                 if (target.can_send()) {
                     reset(target, error_code::cancel, {});
                 }
@@ -678,7 +692,6 @@ namespace rainy::networking::http::http2 {
         hpack_encoder encoder;
         hpack_decoder decoder;
         std::error_code closed_error_;
-        std::size_t active_handlers{0};
     };
 
     connection::connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout,
@@ -745,7 +758,7 @@ namespace rainy::networking::http::http2 {
         return utility::move(item->incoming_response);
     }
 
-    void connection::run(foundation::io::net::implements::deadline_stream &wire, const core::concurrency::atomic<bool> *shutdown,
+    std::error_code connection::run(foundation::io::net::implements::deadline_stream &wire, const core::concurrency::atomic<bool> *shutdown,
                          const std::chrono::milliseconds grace) noexcept {
         std::error_code error;
         try {
@@ -782,7 +795,11 @@ namespace rainy::networking::http::http2 {
                     if (!s.closing.load() && s.streams.empty() && now >= idle_limit) {
                         s.send_goaway(error_code::no_error);
                     }
-                    if (now >= shutdown_limit || (s.closing.load() && s.outgoing.empty() && (s.streams.empty() || s.stop_requested))) {
+                    if (now >= shutdown_limit) {
+                        error = std::make_error_code(std::errc::timed_out);
+                        break;
+                    }
+                    if (s.closing.load() && s.outgoing.empty() && (s.streams.empty() || s.stop_requested)) {
                         break;
                     }
                 }
@@ -830,6 +847,7 @@ namespace rainy::networking::http::http2 {
             error = std::make_error_code(std::errc::io_error);
         }
         state_->terminate(error);
+        return error;
     }
 
     void connection::dispatch(const implements::request_dispatch &handler) {
@@ -856,7 +874,6 @@ namespace rainy::networking::http::http2 {
                 }
                 selected->request_ready = false;
                 selected->handling = true;
-                ++s.active_handlers;
                 input = utility::move(selected->incoming_request);
             }
             response reply;
@@ -897,7 +914,6 @@ namespace rainy::networking::http::http2 {
             {
                 foundation::concurrency::unique_lock lock(s.mutex);
                 selected->handling = false;
-                --s.active_handlers;
                 if (selected->state != stream_state::closed && !prepared) {
                     s.reset(*selected, error_code::internal_error, std::make_error_code(std::errc::io_error));
                 } else if (selected->state != stream_state::closed) {
@@ -912,8 +928,4 @@ namespace rainy::networking::http::http2 {
         }
     }
 
-    bool connection::dispatch_finished() const noexcept {
-        foundation::concurrency::unique_lock lock(state_->mutex);
-        return state_->active_handlers == 0;
-    }
 }

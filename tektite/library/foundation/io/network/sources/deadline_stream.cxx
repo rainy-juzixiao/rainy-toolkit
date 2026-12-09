@@ -415,16 +415,26 @@ namespace rainy::foundation::io::net::implements {
     }
 
     void deadline_stream::close() noexcept {
+        close(true);
+    }
+
+    void deadline_stream::abort() noexcept {
+        close(false);
+    }
+
+    void deadline_stream::close(bool notify_peer) noexcept {
 #if RAINY_HAS_OPENSSL
         if (tls_) {
             const suppress_sigpipe guard;
             auto *session = static_cast<SSL *>(tls_);
-            if (SSL_is_init_finished(session)) {
+            if (notify_peer && SSL_is_init_finished(session)) {
                 static_cast<void>(SSL_shutdown(session));
             }
             SSL_free(session);
             tls_ = nullptr;
         }
+#else
+        static_cast<void>(notify_peer);
 #endif
         close_socket(utility::exchange(socket_, invalid_socket_value));
     }
