@@ -42,3 +42,4 @@ install(TARGETS rainy-toolkit-networking-websocket EXPORT rainy-toolkit-targets
         RUNTIME DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/bin
         LIBRARY DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/lib
         ARCHIVE DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/lib)
+install(DIRECTORY include/ DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/include)
