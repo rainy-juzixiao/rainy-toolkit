@@ -15,6 +15,9 @@
  */
 #ifndef RAINY_NETWORKING_HTTP_REQUEST_HPP
 #define RAINY_NETWORKING_HTTP_REQUEST_HPP
+#include <rainy/core/memory/shared_ptr.hpp>
+#include <rainy/networking/http/body.hpp>
+#include <rainy/networking/http/result.hpp>
 #include <rainy/core/container/optional.hpp>
 #include <rainy/core/text/string_view.hpp>
 #include <rainy/networking/http/message.hpp>
@@ -227,6 +230,26 @@ namespace rainy::networking::http {
 
         /**
          * \lang english
+         * @brief Copies the request and shares any single-use body reader.
+         *
+         * \lang simp-chinese
+         * @brief 复制请求并共享仅能消费一次的正文读取器。
+         */
+        request(const request &right);
+        request &operator=(const request &right);
+
+        /**
+         * \lang english
+         * @brief Moves the request including any buffered body.
+         *
+         * \lang simp-chinese
+         * @brief 移动请求及其已缓冲的正文。
+         */
+        request(request &&right) noexcept = default;
+        request &operator=(request &&right) noexcept = default;
+
+        /**
+         * \lang english
          * @brief Creates a request with the given method, target, and version.
          *
          * \lang simp-chinese
@@ -278,6 +301,42 @@ namespace rainy::networking::http {
          * @brief 设置请求体。
          */
         request &body(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Replaces the existing body with a single-use source shared across copies.
+         *
+         * \lang simp-chinese
+         * @brief 用仅能消费一次的源替换现有正文，副本共享该源。
+         */
+        request &source(body_source value);
+
+        /**
+         * \lang english
+         * @brief Reports whether the object still has a streaming body.
+         *
+         * \lang simp-chinese
+         * @brief 检查对象是否仍有流式正文。
+         */
+        RAINY_NODISCARD bool streaming() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Reads the remaining request bytes into a sink during the handler call.
+         *
+         * \lang simp-chinese
+         * @brief 在处理器调用期间将剩余请求正文交给接收回调。
+         */
+        result read_body(body_sink sink) const;
+
+        /**
+         * \lang english
+         * @brief Returns an error from reading or buffering the request body.
+         *
+         * \lang simp-chinese
+         * @brief 返回读取或缓冲请求正文时发生的错误。
+         */
+        RAINY_NODISCARD std::error_code body_error() const noexcept;
 
         /**
          * \lang english
@@ -335,10 +394,10 @@ namespace rainy::networking::http {
 
         /**
          * \lang english
-         * @brief Returns the body.
+         * @brief Buffers and returns the remaining body during the handler call.
          *
          * \lang simp-chinese
-         * @brief 返回请求体。
+         * @brief 在处理器调用期间缓存并返回剩余请求体。
          */
         RAINY_NODISCARD const string_type &body() const noexcept;
 
@@ -361,6 +420,7 @@ namespace rainy::networking::http {
         RAINY_NODISCARD core::text::string_view path_param(core::text::string_view name) const noexcept;
 
     private:
+        friend struct implements::body_access;
         friend class server;
 
         headers_type path_params_;
@@ -368,7 +428,8 @@ namespace rainy::networking::http {
         target_type target_;
         http_version version_{http_version::http_1_1};
         headers_type headers_;
-        string_type body_;
+        mutable string_type body_;
+        core::memory::shared_ptr<implements::body_stream> body_stream_;
     };
 
     /**

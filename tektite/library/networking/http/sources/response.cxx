@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <rainy/networking/http/implements/body.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/response.hpp>
 
@@ -42,6 +43,7 @@ namespace rainy::networking::http {
 
     response &response::body(const core::text::string_view value) {
         string_type replacement{value.data() == nullptr ? "" : value.data(), value.size()};
+        body_stream_.reset();
         body_.swap(replacement);
         return *this;
     }
@@ -57,7 +59,22 @@ namespace rainy::networking::http {
         return *this;
     }
 
+    response &response::source(body_source value) {
+        body_stream_ = value ? core::memory::make_shared<implements::body_stream>(utility::move(value)) : nullptr;
+        body_.clear();
+        return *this;
+    }
+
+    bool response::streaming() const noexcept {
+        if (!body_stream_) {
+            return false;
+        }
+        foundation::concurrency::unique_lock lock(body_stream_->mutex);
+        return static_cast<bool>(body_stream_->next);
+    }
+
     void response::clear() noexcept {
+        body_stream_.reset();
         status_ = http_code::ok;
         version_ = http_version::http_1_1;
         headers_.clear();
@@ -73,6 +90,7 @@ namespace rainy::networking::http {
         right.version_ = saved_version;
         headers_.swap(right.headers_);
         body_.swap(right.body_);
+        body_stream_.swap(right.body_stream_);
     }
 
     http_code response::status() const noexcept {

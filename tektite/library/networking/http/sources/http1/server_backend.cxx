@@ -18,6 +18,7 @@
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/implements/http1/writer.hpp>
 #include <rainy/networking/http/implements/http2/frame.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
 
@@ -38,7 +39,7 @@ namespace rainy::networking::http::http1 {
             }
         }
 
-        response prepare_reply(response reply, const http_version version, const bool close) {
+        response prepare_reply(response reply, const http_version version, const bool close, const bool preserve_length = false) {
             if (static_cast<unsigned int>(reply.status()) < 200 || static_cast<unsigned int>(reply.status()) > 599) {
                 reply = response{http_code::internal_server_error};
             }
@@ -50,7 +51,7 @@ namespace rainy::networking::http::http1 {
             header_fields fields;
             for (const auto &field: reply.headers()) {
                 if (const auto name = field.name.to_lower_copy();
-                    name != "content-length" && name != "transfer-encoding" && name != "connection" && name != "keep-alive" &&
+                    (preserve_length || name != "content-length") && name != "transfer-encoding" && name != "connection" && name != "keep-alive" &&
                     name != "proxy-connection" && name != "upgrade" && name != "trailer" && name != "te" &&
                     !implements::has_connection_option(reply.headers(), view(name))) {
                     fields.push_back(field);
@@ -177,7 +178,7 @@ namespace rainy::networking::http::http1 {
                 }
                 if (length > options.max_request_body_size) {
                     reject(stream, http_code::payload_too_large, version);
-                    return connection_action::abort;
+                    return connection_action::close;
                 }
                 if (const auto expect = message.header("Expect"); !expect.empty()) {
                     if (version != http_version::http_1_1 || !implements::ascii_iequals(expect, "100-continue")) {
@@ -191,22 +192,18 @@ namespace rainy::networking::http::http1 {
                         }
                     }
                 }
-                const auto body = chunked ? stream.input.chunked_body(stream, error, options.max_request_body_size)
-                                          : stream.input.body(stream, length, error);
-                if (error) {
-                    if (error != std::errc::timed_out && error != std::errc::operation_canceled) {
-                        reject(stream, error == std::errc::message_size ? http_code::payload_too_large : http_code::bad_request,
-                               version);
-                    }
-                    return connection_action::abort;
+                body_reader incoming(stream, (chunked ? response_framing::chunked : response_framing::content_length),
+                                     length, options.max_request_body_size);
+                struct request_body_guard {
+                    core::memory::shared_ptr<implements::body_stream> state;
+                    ~request_body_guard() { implements::body_access::expire(state); }
+                } guard;
+                if (message.method() != "HEAD" && (chunked || length != 0)) {
+                    guard.state = implements::body_access::attach(message, [&](core::text::string &bytes, std::size_t maximum) {
+                        return incoming.next(bytes, maximum);
+                    });
                 }
 
-                message.body(view(body));
-                if (chunked) {
-                    auto fields = message.headers();
-                    implements::decoded_chunked_headers(fields, body.size());
-                    message.headers(utility::move(fields));
-                }
                 if (message.target().form() != request_target_form::absolute) {
                     auto target = message.target();
                     target.scheme(stream.encrypted() ? "https" : "http");
@@ -218,17 +215,48 @@ namespace rainy::networking::http::http1 {
                 } catch (...) {
                     reply = response{http_code::internal_server_error};
                 }
+                const auto body_error = implements::body_access::error(guard.state);
+                if (body_error == std::errc::message_size) {
+                    reject(stream, http_code::payload_too_large, version);
+                    return connection_action::close;
+                }
+                if (body_error == std::errc::invalid_argument || body_error == std::errc::protocol_error) {
+                    reject(stream, http_code::bad_request, version);
+                    return connection_action::abort;
+                }
+                const bool head_request = message.method() == "HEAD";
+                const bool streamed = reply.streaming();
+                const auto status = reply.status();
+                const auto number = static_cast<unsigned>(status);
+                const bool send_source = streamed && number >= 200 && number <= 599 && !head_request && status != http_code::no_content &&
+                                         status != http_code::not_modified && status != http_code::reset_content;
                 const bool close =
-                    stopping.load() || stream.input.buffered() || implements::has_connection_option(message.headers(), "close") ||
+                    body_error || stopping.load() || (incoming.done() && stream.input.buffered()) ||
+                    (send_source && version == http_version::http_1_0) || implements::has_connection_option(message.headers(), "close") ||
                     (version == http_version::http_1_0 && !implements::has_connection_option(message.headers(), "keep-alive"));
-                reply = prepare_reply(utility::move(reply), version, close);
-                const auto wire = encode_response(reply, view(message.method()), error);
+                auto source = send_source ? implements::body_access::take(reply) : body_source{};
+                reply = prepare_reply(utility::move(reply), version, close, streamed && (head_request || status == http_code::not_modified));
+                if (source && version == http_version::http_1_1) {
+                    reply.header("Transfer-Encoding", "chunked");
+                }
+                const auto wire = (source || (streamed && (head_request || status == http_code::not_modified)))
+                                      ? encode_response_head(reply, view(message.method()), error)
+                                      : encode_response(reply, view(message.method()), error);
                 if (error) {
                     reject(stream, http_code::internal_server_error, version);
                     return connection_action::abort;
                 }
                 if (write_wire(stream, wire, error) != wire.size() || error) {
                     return connection_action::abort;
+                }
+                if (source && write_stream_body(stream, source, version == http_version::http_1_1, options.max_response_body_size)) {
+                    return connection_action::abort;
+                }
+                if (!close && !incoming.done()) {
+                    body_sink discard;
+                    if (incoming.consume(discard)) {
+                        return connection_action::abort;
+                    }
                 }
                 return close ? connection_action::close : connection_action::keep;
             }

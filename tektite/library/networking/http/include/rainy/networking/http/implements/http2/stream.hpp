@@ -19,6 +19,7 @@
 #include <chrono>
 #include <rainy/networking/http/implements/http2/frame.hpp>
 #include <rainy/networking/http/request.hpp>
+#include <rainy/networking/http/body.hpp>
 #include <rainy/networking/http/response.hpp>
 #include <system_error>
 
@@ -40,6 +41,12 @@ namespace rainy::networking::http::http2 {
         header_fields outgoing_headers;
         core::text::string outgoing_body;
         core::text::string incoming_body;
+        body_source outgoing_source;
+        std::size_t received_body{};
+        core::container::optional<std::size_t> expected_request_body;
+        bool streamed_input{false};
+        bool discard_input{false};
+        std::error_code input_error;
         std::size_t written{};
         core::text::string tunnel_protocol;
         core::text::string tunnel_input;
@@ -68,7 +75,7 @@ namespace rainy::networking::http::http2 {
     RAINY_TOOLKIT_API bool encode_connect_fields(const request_target &target, core::text::string_view protocol,
                                                  const header_fields &headers, header_fields &fields);
     bool decode_request_fields(const header_fields &fields, request &message, core::text::string *protocol = nullptr);
-    bool encode_response_fields(const response &message, header_fields &fields);
+    bool encode_response_fields(const response &message, header_fields &fields, bool preserve_length = false);
     bool decode_response_fields(const header_fields &fields, response &message);
     bool valid_trailers(const header_fields &fields) noexcept;
     bool valid_content_length(const header_fields &fields, std::size_t length, bool body_allowed) noexcept;

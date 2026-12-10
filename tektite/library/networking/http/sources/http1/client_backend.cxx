@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 #include <rainy/networking/http/implements/http1/pool.hpp>
+#include <rainy/networking/http/implements/http1/writer.hpp>
+#include <limits>
 
 namespace rainy::networking::http::http1 {
     namespace {
@@ -75,6 +77,14 @@ namespace rainy::networking::http::http1 {
             }
 
             result send(const request &message, const implements::deadline limit) override {
+                return send_body(message, nullptr, limit);
+            }
+
+            result send(const request &message, implements::select_body_sink &select, const implements::deadline limit) override {
+                return send_body(message, &select, limit);
+            }
+
+            result send_body(const request &message, implements::select_body_sink *select, const implements::deadline limit) {
                 if (std::chrono::steady_clock::now() >= limit) {
                     return std::make_error_code(std::errc::timed_out);
                 }
@@ -85,7 +95,20 @@ namespace rainy::networking::http::http1 {
                 }
                 const origin key{target.host().to_lower_copy(), target.port() ? *target.port() : static_cast<std::uint16_t>(tls ? 443 : 80), tls}; // NOLINT
                 std::error_code error;
-                const auto wire = encode_request(message, error);
+                const bool upload = implements::body_access::upload(message);
+                core::text::string wire;
+                if (upload) {
+                    if (message.version() != http_version::http_1_1 || has_body_framing(message.headers())) {
+                        return std::make_error_code(std::errc::invalid_argument);
+                    }
+                    auto transmitted = message;
+                    auto fields = message.headers();
+                    fields.push_back({"Transfer-Encoding", "chunked"});
+                    transmitted.headers(utility::move(fields));
+                    wire = encode_request_head(transmitted, error);
+                } else {
+                    wire = encode_request(message, error);
+                }
                 if (error) {
                     return error;
                 }
@@ -102,9 +125,13 @@ namespace rainy::networking::http::http1 {
                         return error;
                     }
                 }
+                auto source = upload ? implements::body_access::take(message) : body_source{};
+                if (upload && !source) {
+                    return std::make_error_code(std::errc::protocol_not_supported);
+                }
                 stream->set_deadline(limit);
                 auto written = write_wire(*stream, wire, error);
-                if (reused && !tls && error && written == 0 && error != std::errc::timed_out) {
+                if (!upload && reused && !tls && error && written == 0 && error != std::errc::timed_out) {
                     stream.reset();
                     stream = open_connection(key, options_.tls, limit, error);
                     if (!stream) {
@@ -114,6 +141,13 @@ namespace rainy::networking::http::http1 {
                 }
                 if (error || written != wire.size()) {
                     return read_error(error);
+                }
+
+                if (upload) {
+                    if (const auto upload_error = write_stream_body(*stream, source, true, 0)) {
+                        stream->abort();
+                        return upload_error;
+                    }
                 }
 
                 response reply;
@@ -136,31 +170,28 @@ namespace rainy::networking::http::http1 {
                     }
                 }
 
-                const auto limit_size = options_.max_response_body_size;
+                const auto limit_size = options_.max_response_body_size ? options_.max_response_body_size
+                                                                        : (std::numeric_limits<std::size_t>::max)();
                 core::text::string body;
-                switch (framing) {
-                    case response_framing::chunked:
-                        body = stream->input.chunked_body(*stream, error, limit_size);
-                        if (!error) {
-                            auto headers = reply.headers();
-                            implements::decoded_chunked_headers(headers, body.size());
-                            reply.headers(utility::move(headers));
-                        }
-                        break;
-                    case response_framing::content_length:
-                        if (length > limit_size) {
-                            return std::make_error_code(std::errc::message_size);
-                        }
-                        body = stream->input.body(*stream, length, error);
-                        break;
-                    case response_framing::close_delimited:
-                        body = stream->input.until_eof(*stream, error, limit_size);
-                        break;
-                    default:
-                        break;
+                std::error_code sink_error;
+                auto *sink = select ? (*select)(reply) : nullptr;
+                body_sink consume = [&](core::text::string_view bytes) -> std::error_code {
+                    if (!select) {
+                        body.append(bytes.data(), bytes.size());
+                    } else if (sink) {
+                        sink_error = implements::push_body(*sink, bytes);
+                    }
+                    return sink_error;
+                };
+                body_reader reader(*stream, framing, length, limit_size);
+                if (const auto read = reader.consume(consume)) {
+                    stream->abort();
+                    return sink_error ? sink_error : read_error(read);
                 }
-                if (error) {
-                    return read_error(error);
+                if (framing == response_framing::chunked) {
+                    auto headers = reply.headers();
+                    implements::decoded_chunked_headers(headers, reader.total());
+                    reply.headers(utility::move(headers));
                 }
                 if (std::chrono::steady_clock::now() >= limit) {
                     return std::make_error_code(std::errc::timed_out);

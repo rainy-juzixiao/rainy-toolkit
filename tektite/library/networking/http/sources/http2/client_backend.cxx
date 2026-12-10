@@ -70,6 +70,14 @@ namespace rainy::networking::http::http2 {
             }
 
             result send(const request &message, const implements::deadline limit) override {
+                return send_body(message, nullptr, limit);
+            }
+
+            result send(const request &message, implements::select_body_sink &select, implements::deadline limit) override {
+                return send_body(message, &select, limit);
+            }
+
+            result send_body(const request &message, implements::select_body_sink *select, const implements::deadline limit) {
                 if (std::chrono::steady_clock::now() >= limit) {
                     return std::make_error_code(std::errc::timed_out);
                 }
@@ -80,7 +88,7 @@ namespace rainy::networking::http::http2 {
                 }
                 const bool forced = options_.protocol == protocol_policy::http_2_only || message.version() == http_version::http_2;
                 if (!forced && (target.scheme() == "http" || message.version() == http_version::http_1_0)) {
-                    return send_http1(message, limit);
+                    return send_http1(message, select, limit);
                 }
                 const auto origin = endpoint_for(target);
                 bool fallback = false;
@@ -90,10 +98,10 @@ namespace rainy::networking::http::http2 {
                     return error;
                 }
                 if (fallback) {
-                    return send_http1(message, limit);
+                    return send_http1(message, select, limit);
                 }
                 version_.store(http_version::http_2);
-                return driver->session.send(message, limit);
+                return select ? driver->session.send(message, *select, limit) : driver->session.send(message, limit);
             }
 
             void close_idle() noexcept override {
@@ -122,8 +130,8 @@ namespace rainy::networking::http::http2 {
                 return options;
             }
 
-            result send_http1(const request &message, const implements::deadline limit) {
-                auto result = http1_->send(message, limit);
+            result send_http1(const request &message, implements::select_body_sink *select, const implements::deadline limit) {
+                auto result = select ? http1_->send(message, *select, limit) : http1_->send(message, limit);
                 if (result) {
                     version_.store(result->version());
                 }

@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/core/text/charconv.hpp>
 #include <rainy/foundation/io/buffer.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
@@ -328,6 +329,20 @@ namespace rainy::networking::http::http1 {
 
     core::text::string reader::line(connection &stream, std::error_code &error) {
         return implements::read_line(stream, pending_, error);
+    }
+
+    std::size_t reader::read_some(connection &stream, core::text::string &out, std::size_t maximum, std::error_code &error) {
+        error.clear();
+        if (!pending_.empty()) {
+            const auto count = (core::algorithm::min)(pending_.size(), maximum);
+            out = pending_.substr(0, count);
+            pending_.erase(0, count);
+            return count;
+        }
+        out.resize(maximum);
+        const auto count = stream.read_some(foundation::io::mutable_buffer{out.data(), maximum}, error);
+        out.resize(count);
+        return count;
     }
 
     core::text::string reader::body(connection &stream, const std::size_t length, std::error_code &error) {

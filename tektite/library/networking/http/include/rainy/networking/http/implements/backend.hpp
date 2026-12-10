@@ -17,6 +17,7 @@
 #define RAINY_NETWORKING_HTTP_BACKEND_HPP
 
 #include <rainy/networking/http/client.hpp>
+#include <rainy/networking/http/implements/body.hpp>
 #include <rainy/networking/http/server.hpp>
 
 namespace rainy::networking::http::implements {
@@ -27,6 +28,7 @@ namespace rainy::networking::http::implements {
     public:
         virtual ~client_backend() = default;
         virtual result send(const request &message, deadline limit) = 0;
+        virtual result send(const request &message, select_body_sink &select, deadline limit) = 0;
         virtual void close_idle() noexcept = 0;
         virtual http_version negotiated_version() const noexcept = 0;
     };

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <rainy/core/type_traits.hpp>
+#include <rainy/networking/http/implements/body.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/request.hpp>
 
@@ -100,6 +101,20 @@ namespace rainy::networking::http {
         method_{method}, target_{utility::move(target)}, version_{version} {
     }
 
+    request::request(const request &right) :
+        path_params_(right.path_params_), method_(right.method_), target_(right.target_), version_(right.version_),
+        headers_(right.headers_), body_(right.body_stream_ && right.body_stream_->incoming ? string_type{} : right.body_),
+        body_stream_(right.body_stream_) {
+    }
+
+    request &request::operator=(const request &right) {
+        if (this != &right) {
+            request copy(right);
+            swap(copy);
+        }
+        return *this;
+    }
+
     request &request::method(const core::text::string_view value) {
         string_type replacement{value};
         method_.swap(replacement);
@@ -123,11 +138,27 @@ namespace rainy::networking::http {
 
     request &request::body(const core::text::string_view value) {
         string_type replacement{value};
+        body_stream_.reset();
         body_.swap(replacement);
         return *this;
     }
 
+    request &request::source(body_source value) {
+        body_stream_ = value ? core::memory::make_shared<implements::body_stream>(utility::move(value)) : nullptr;
+        body_.clear();
+        return *this;
+    }
+
+    bool request::streaming() const noexcept {
+        if (!body_stream_) {
+            return false;
+        }
+        foundation::concurrency::unique_lock lock(body_stream_->mutex);
+        return body_stream_->next && (!body_stream_->consumer || body_stream_->consumer == this);
+    }
+
     void request::clear() noexcept {
+        body_stream_.reset();
         path_params_.clear();
         method_.clear();
         target_.clear();
@@ -145,6 +176,7 @@ namespace rainy::networking::http {
         right.version_ = saved_version;
         headers_.swap(right.headers_);
         body_.swap(right.body_);
+        body_stream_.swap(right.body_stream_);
     }
 
     const request::string_type &request::method() const noexcept {
@@ -164,7 +196,30 @@ namespace rainy::networking::http {
     }
 
     const request::string_type &request::body() const noexcept {
+        if (body_stream_ && body_stream_->incoming && body_.empty()) {
+            try {
+                body_sink collect = [&](core::text::string_view bytes) -> std::error_code {
+                    body_.append(bytes.data(), bytes.size());
+                    return {};
+                };
+                if (implements::body_access::consume(body_stream_, this, collect)) {
+                    body_.clear();
+                }
+            } catch (...) {
+                body_.clear();
+            }
+        }
         return body_;
+    }
+
+    std::error_code request::body_error() const noexcept {
+        return implements::body_access::error(body_stream_);
+    }
+
+    result request::read_body(body_sink sink) const {
+        const auto error = body_stream_ && body_stream_->incoming ? implements::body_access::consume(body_stream_, this, sink)
+                                                                  : implements::push_body(sink, body_);
+        return error ? result{error} : result{response{}};
     }
 
     core::text::string_view request::header(core::text::string_view name) const noexcept {

@@ -52,6 +52,7 @@ namespace rainy::networking::http::http1 {
         core::text::string head(connection &stream, std::error_code &error, std::size_t limit,
                                 core::text::string_view prefix = {});
         core::text::string line(connection &stream, std::error_code &error);
+        std::size_t read_some(connection &stream, core::text::string &out, std::size_t maximum, std::error_code &error);
         core::text::string body(connection &stream, std::size_t length, std::error_code &error);
         core::text::string chunked_body(connection &stream, std::error_code &error, std::size_t limit);
         core::text::string until_eof(connection &stream, std::error_code &error, std::size_t limit);
@@ -67,6 +68,8 @@ namespace rainy::networking::http::http1 {
                                                std::error_code &error);
     RAINY_TOOLKIT_API bool parse_chunk_size(core::text::string_view line, std::size_t &length);
     RAINY_TOOLKIT_API core::text::string encode_request(const request &message, std::error_code &error);
+    core::text::string encode_request_head(const request &message, std::error_code &error);
+    core::text::string encode_response_head(const response &message, core::text::string_view method, std::error_code &error);
     RAINY_TOOLKIT_API core::text::string encode_response(const response &message, std::error_code &error);
     RAINY_TOOLKIT_API core::text::string encode_response(const response &message, core::text::string_view request_method,
                                                          std::error_code &error);

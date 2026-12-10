@@ -86,7 +86,7 @@ namespace rainy::networking::http::implements {
 }
 
 namespace rainy::networking::http::http1 {
-    core::text::string encode_request(const request &message, std::error_code &error) {
+    static core::text::string encode_request_wire(const request &message, std::error_code &error, bool head_only) {
         error.clear();
         if (message.version() != http_version::http_1_0 && message.version() != http_version::http_1_1) {
             error = std::make_error_code(std::errc::protocol_not_supported);
@@ -233,6 +233,9 @@ namespace rainy::networking::http::http1 {
             wire += "\r\n";
         }
         wire += "\r\n";
+        if (head_only) {
+            return wire;
+        }
         if (chunked) {
             if (!implements::append_chunked_body(wire, {message.body().data(), message.body().size()})) {
                 error = std::make_error_code(std::errc::io_error);
@@ -244,11 +247,16 @@ namespace rainy::networking::http::http1 {
         return wire;
     }
 
-    core::text::string encode_response(const response &message, std::error_code &error) {
-        return encode_response(message, {}, error);
+    core::text::string encode_request(const request &message, std::error_code &error) {
+        return encode_request_wire(message, error, false);
     }
 
-    core::text::string encode_response(const response &message, const core::text::string_view request_method, std::error_code &error) {
+    core::text::string encode_request_head(const request &message, std::error_code &error) {
+        return encode_request_wire(message, error, true);
+    }
+
+    static core::text::string encode_response_wire(const response &message, core::text::string_view request_method,
+                                                   std::error_code &error, bool head_only) {
         error.clear();
         if (message.version() != http_version::http_1_0 && message.version() != http_version::http_1_1) {
             error = std::make_error_code(std::errc::protocol_not_supported);
@@ -293,7 +301,7 @@ namespace rainy::networking::http::http1 {
                 if (std::size_t declared_length{};
                     has_length || status < 200 || status == 204 || tunnel ||
                     !implements::parse_decimal({value.data(), value.size()}, declared_length) ||
-                    ((!head_response && status != 304) && declared_length != message.body().size()) ||
+                    ((!head_response && status != 304) && !head_only && declared_length != message.body().size()) ||
                     ((head_response || status == 304) && !message.body().empty() && declared_length != message.body().size())) {
                     error = std::make_error_code(std::errc::invalid_argument);
                     return {};
@@ -309,14 +317,14 @@ namespace rainy::networking::http::http1 {
             error = std::make_error_code(std::errc::invalid_argument);
             return {};
         }
-        if (!has_length && !chunked && !tunnel && status >= 200 && status != 204 && status != 304 &&
+        if (!head_only && !has_length && !chunked && !tunnel && status >= 200 && status != 204 && status != 304 &&
             (!head_response || !message.body().empty())) {
             wire += "Content-Length: ";
             wire.append(body_length.data(), body_length.size());
             wire += "\r\n";
         }
         wire += "\r\n";
-        if (head_response || tunnel || status == 304) {
+        if (head_only || head_response || tunnel || status == 304) {
             return wire;
         }
         if (chunked) {
@@ -329,4 +337,17 @@ namespace rainy::networking::http::http1 {
         }
         return wire;
     }
+
+    core::text::string encode_response(const response &message, std::error_code &error) {
+        return encode_response_wire(message, {}, error, false);
+    }
+
+    core::text::string encode_response(const response &message, core::text::string_view method, std::error_code &error) {
+        return encode_response_wire(message, method, error, false);
+    }
+
+    core::text::string encode_response_head(const response &message, core::text::string_view method, std::error_code &error) {
+        return encode_response_wire(message, method, error, true);
+    }
+
 }

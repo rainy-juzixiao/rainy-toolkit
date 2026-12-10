@@ -13,9 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <limits>
 #include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/networking/http/implements/http1/core.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/implements/http2/connection.hpp>
 #include <rainy/networking/http/implements/http2/hpack_decoder.hpp>
 #include <rainy/networking/http/implements/http2/hpack_encoder.hpp>
@@ -47,8 +49,11 @@ namespace rainy::networking::http::http2 {
         };
 
         state(const bool client_role, const std::size_t header_size, const std::size_t body_size,
-              const std::chrono::milliseconds timeout, const bool preface_received, const bool enable_connect) :
-            client(client_role), header_limit(header_size), body_limit(body_size), request_timeout(timeout),
+              const std::chrono::milliseconds timeout, const bool preface_received, const bool enable_connect,
+              const std::size_t response_limit) :
+            client(client_role), header_limit(header_size),
+            body_limit(client_role && body_size == 0 ? (std::numeric_limits<std::size_t>::max)() : body_size),
+            response_body_limit(response_limit), request_timeout(timeout),
             local_connect(!client_role && enable_connect), expect_preface(!client_role && !preface_received) {
         }
 
@@ -217,7 +222,7 @@ namespace rainy::networking::http::http2 {
             }
             const auto block = encoder.encode(item.outgoing_headers);
             const auto view = core::text::string_view{block};
-            const bool empty_end = item.outgoing_body.empty() && (item.tunnel_protocol.empty() ||
+            const bool empty_end = !item.outgoing_source && item.outgoing_body.empty() && (item.tunnel_protocol.empty() ||
                                     (!client && !item.tunnel_accepted));
             std::size_t offset = 0;
             do {
@@ -264,13 +269,30 @@ namespace rainy::networking::http::http2 {
                 const auto credit = (core::algorithm::min) (send_window, item->send_window);
                 const auto length =
                     (core::algorithm::min) (static_cast<std::size_t>(credit), static_cast<std::size_t>(peer_frame_size));
-                const auto chunk = core::text::string_view{item->outgoing_body}.substr(item->written, length);
+                core::text::string block;
+                core::text::string_view chunk;
+                bool last;
+                if (item->outgoing_source) {
+                    auto error = implements::pull_body(item->outgoing_source, block, length);
+                    if (!error && !client && response_body_limit && block.size() > response_body_limit - item->written) {
+                        error = std::make_error_code(std::errc::message_size);
+                    }
+                    if (error) {
+                        reset(*item, error_code::internal_error, error);
+                        continue;
+                    }
+                    last = block.empty();
+                    chunk = block;
+                } else {
+                    chunk = core::text::string_view{item->outgoing_body}.substr(item->written, length);
+                    last = chunk.size() == item->outgoing_body.size() - item->written;
+                }
                 item->written += chunk.size();
-                const bool last = item->written == item->outgoing_body.size();
                 queue(frame_type::data, last ? end_stream : 0, item->id, chunk);
                 item->send_window -= static_cast<std::int64_t>(chunk.size());
                 send_window -= static_cast<std::int64_t>(chunk.size());
                 if (last) {
+                    item->outgoing_source = nullptr;
                     item->close_local();
                 }
             }
@@ -374,9 +396,51 @@ namespace rainy::networking::http::http2 {
             return error_code::no_error;
         }
 
+        std::error_code next_body(stream &item, core::text::string &bytes, std::size_t maximum) {
+            foundation::concurrency::unique_lock lock(mutex);
+            const auto ready = [&] { return item.input_error || item.error || !item.incoming_body.empty() || !item.can_receive(); };
+            if (!changed.wait_until(lock, item.limit, ready)) {
+                auto error = std::make_error_code(std::errc::timed_out);
+                reset(item, error_code::cancel, error);
+                return error;
+            }
+            if (item.input_error || item.error) {
+                return item.input_error ? item.input_error : item.error;
+            }
+            const auto count = (core::algorithm::min)(maximum, item.incoming_body.size());
+            bytes = item.incoming_body.substr(0, count);
+            item.incoming_body.erase(0, count);
+            if (item.can_receive()) {
+                update_window(item.id, static_cast<std::uint32_t>(count));
+                changed.notify_all();
+            }
+            return {};
+        }
+
         void complete_inbound(stream &target) {
             target.close_remote();
             if (!target.tunnel_protocol.empty()) {
+                changed.notify_all();
+                return;
+            }
+            if (target.streamed_input) {
+                const bool valid_length = client
+                    ? valid_content_length(target.incoming_response.headers(), target.received_body, response_body_allowed(target))
+                    : !target.expected_request_body || *target.expected_request_body == target.received_body;
+                if (!target.input_error && !valid_length) {
+                    target.input_error = std::make_error_code(std::errc::protocol_error);
+                    if (target.state == stream_state::closed) {
+                        reject_stream(target.id, error_code::protocol_error);
+                    } else {
+                        reset(target, error_code::protocol_error, target.input_error);
+                    }
+                }
+                if (client) {
+                    target.completed = true;
+                    if (target.can_send()) {
+                        reset(target, error_code::cancel, {});
+                    }
+                }
                 changed.notify_all();
                 return;
             }
@@ -438,6 +502,11 @@ namespace rainy::networking::http::http2 {
                     reset(*item, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
                     return error_code::no_error;
                 }
+                if (item->incoming_response.status() == http_code::switching_protocols) {
+                    const auto error = item->tunnel_protocol.empty() ? std::errc::operation_not_supported : std::errc::protocol_error;
+                    reset(*item, error_code::protocol_error, std::make_error_code(error));
+                    return error_code::no_error;
+                }
                 if (static_cast<unsigned>(item->incoming_response.status()) < 200) {
                     if (header_ends_stream) {
                         reset(*item, error_code::protocol_error, std::make_error_code(std::errc::protocol_error));
@@ -450,6 +519,8 @@ namespace rainy::networking::http::http2 {
                     if (item->tunnel_accepted) {
                         item->limit = (implements::deadline::max)();
                     }
+                    changed.notify_all();
+                } else if (item->streamed_input) {
                     changed.notify_all();
                 }
             } else {
@@ -470,6 +541,32 @@ namespace rainy::networking::http::http2 {
                         item->request_ready = true;
                         changed.notify_all();
                     }
+                } else {
+                    std::size_t expected = 0;
+                    const auto length = item->incoming_request.header("content-length");
+                    if ((!length.empty() && (!implements::parse_decimal(length, expected) || expected > body_limit)) ||
+                        (header_ends_stream && expected != 0)) {
+                        reset(*item, error_code::cancel, std::make_error_code(std::errc::message_size));
+                        return error_code::no_error;
+                    }
+                    if (!length.empty()) {
+                        item->expected_request_body = expected;
+                    }
+                    item->streamed_input = true;
+                    const auto expect = item->incoming_request.header("expect");
+                    if (!expect.empty() && !implements::ascii_iequals(expect, "100-continue")) {
+                        encode_response_fields(response{http_code::expectation_failed}, item->outgoing_headers);
+                        item->outgoing_ready = true;
+                        item->discard_input = true;
+                    } else {
+                        if (!expect.empty() && !header_ends_stream && (length.empty() || expected != 0)) {
+                            header_fields interim;
+                            encode_response_fields(response{http_code::continue_}, interim);
+                            queue(frame_type::headers, end_headers, id, encoder.encode(interim));
+                        }
+                        item->request_ready = true;
+                    }
+                    changed.notify_all();
                 }
             }
             if (header_ends_stream) {
@@ -580,6 +677,31 @@ namespace rainy::networking::http::http2 {
                     complete_inbound(*item);
                 } else {
                     update_window(id, cost - static_cast<std::uint32_t>(data.size()));
+                }
+                changed.notify_all();
+                return error_code::no_error;
+            }
+            if (item->streamed_input) {
+                if (!item->input_error && data.size() > body_limit - item->received_body) {
+                    item->input_error = std::make_error_code(std::errc::message_size);
+                    if (client || item->headers_sent || item->discard_input) {
+                        reset(*item, error_code::cancel, item->input_error);
+                    } else {
+                        item->discard_input = true;
+                    }
+                }
+                if (!item->input_error) {
+                    item->received_body += data.size();
+                    if (!item->discard_input && !data.empty()) {
+                        item->incoming_body.append(data.data(), data.size());
+                    }
+                }
+                if (item->state != stream_state::closed) {
+                    if (value.header.flags & end_stream) {
+                        complete_inbound(*item);
+                    } else {
+                        update_window(id, item->discard_input ? cost : cost - static_cast<std::uint32_t>(data.size()));
+                    }
                 }
                 changed.notify_all();
                 return error_code::no_error;
@@ -730,6 +852,7 @@ namespace rainy::networking::http::http2 {
         const bool client;
         const std::size_t header_limit;
         const std::size_t body_limit;
+        const std::size_t response_body_limit;
         const std::chrono::milliseconds request_timeout;
         mutable foundation::concurrency::mutex mutex;
         foundation::concurrency::condition_variable changed;
@@ -765,8 +888,9 @@ namespace rainy::networking::http::http2 {
     };
 
     connection::connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout,
-                           bool preface_received, bool enable_connect) :
-        state_(core::memory::make_nebula<state>(client, header_limit, body_limit, request_timeout, preface_received, enable_connect)) {
+                           bool preface_received, bool enable_connect, std::size_t response_limit) :
+        state_(core::memory::make_nebula<state>(client, header_limit, body_limit, request_timeout, preface_received, enable_connect,
+                                               response_limit)) {
     }
 
     connection::~connection() = default;
@@ -800,21 +924,45 @@ namespace rainy::networking::http::http2 {
     }
 
     result connection::send(const request &message, const implements::deadline limit) {
+        return send_body(message, nullptr, limit);
+    }
+
+    result connection::send(const request &message, implements::select_body_sink &select, implements::deadline limit) {
+        return send_body(message, &select, limit);
+    }
+
+    result connection::send_body(const request &message, implements::select_body_sink *select, const implements::deadline limit) {
         const auto item = core::memory::make_shared<stream>();
         if (!encode_request_fields(message, item->outgoing_headers)) {
             return std::make_error_code(std::errc::invalid_argument);
         }
+        const bool upload = implements::body_access::upload(message);
+        if (upload && (message.version() == http_version::http_1_0 || !message.header("content-length").empty() ||
+                       !message.header("transfer-encoding").empty())) {
+            return std::make_error_code(std::errc::invalid_argument);
+        }
         item->limit = limit;
+        item->streamed_input = select != nullptr;
         item->outgoing_body = message.body();
+        if (!upload && !item->outgoing_body.empty() && message.header("content-length").empty()) {
+            item->outgoing_headers.push_back({"content-length", implements::decimal_string(item->outgoing_body.size())});
+        }
         item->method = message.method();
         item->outgoing_ready = true;
         foundation::concurrency::unique_lock lock(state_->mutex);
         if (state_->closing.load()) {
             return state_->closed_error_ ? state_->closed_error_ : closed_error();
         }
+        if (upload) {
+            auto source = implements::body_access::take(message);
+            if (!source) {
+                return std::make_error_code(std::errc::protocol_not_supported);
+            }
+            item->outgoing_source.swap(source);
+        }
         state_->streams.push_back(item);
         state_->changed.notify_all();
-        const auto done = [&] { return item->completed; };
+        const auto done = [&] { return item->completed || (select && item->received_headers); };
         if (limit == implements::deadline::max()) {
             state_->changed.wait(lock, done);
         } else if (!state_->changed.wait_until(lock, limit, done)) {
@@ -824,6 +972,26 @@ namespace rainy::networking::http::http2 {
         }
         if (item->error) {
             return item->error;
+        }
+        if (select) {
+            lock.unlock();
+            auto *sink = (*select)(item->incoming_response);
+            core::text::string bytes;
+            while (true) {
+                if (const auto error = state_->next_body(*item, bytes, implements::body_block_size)) {
+                    return error;
+                }
+                if (bytes.empty()) {
+                    break;
+                }
+                if (sink) {
+                    if (const auto error = implements::push_body(*sink, bytes)) {
+                        lock.lock();
+                        state_->reset(*item, error_code::cancel, error);
+                        return error;
+                    }
+                }
+            }
         }
         return utility::move(item->incoming_response);
     }
@@ -926,6 +1094,7 @@ namespace rainy::networking::http::http2 {
         for (;;) {
             state::stream_ptr selected;
             request input;
+            bool has_body = false;
             {
                 foundation::concurrency::unique_lock lock(s.mutex);
                 s.changed.wait(lock, [&] {
@@ -946,6 +1115,7 @@ namespace rainy::networking::http::http2 {
                 selected->request_ready = false;
                 selected->handling = true;
                 if (selected->tunnel_protocol.empty()) {
+                    has_body = selected->can_receive() || !selected->incoming_body.empty() || selected->input_error;
                     input = utility::move(selected->incoming_request);
                 }
             }
@@ -965,6 +1135,12 @@ namespace rainy::networking::http::http2 {
                 selected->limit = foundation::io::net::implements::after(s.request_timeout);
                 continue;
             }
+            core::memory::shared_ptr<implements::body_stream> inbound;
+            if (has_body && selected->streamed_input && input.method() != "HEAD" && input.method() != "CONNECT") {
+                inbound = implements::body_access::attach(input, [&](core::text::string &bytes, std::size_t maximum) {
+                    return s.next_body(*selected, bytes, maximum);
+                });
+            }
             response reply;
             try {
                 reply = input.method() == "CONNECT" ? response{http_code::method_not_allowed} : handler(input);
@@ -974,14 +1150,28 @@ namespace rainy::networking::http::http2 {
             } catch (...) {
                 reply = response{http_code::internal_server_error};
             }
+            const auto read_error = implements::body_access::error(inbound);
+            if (read_error == std::errc::message_size) {
+                reply = response{http_code::payload_too_large};
+            } else if (read_error) {
+                implements::body_access::expire(inbound);
+                foundation::concurrency::unique_lock lock(s.mutex);
+                selected->handling = false;
+                s.reset(*selected, error_code::internal_error, read_error);
+                continue;
+            }
+            implements::body_access::expire(inbound);
             header_fields fields;
             bool prepared = false;
             const bool body_allowed = input.method() != "HEAD" && reply.status() != http_code::no_content &&
                                       reply.status() != http_code::not_modified && reply.status() != http_code::reset_content;
             try {
-                bool encoded = encode_response_fields(reply, fields);
+                const bool preserve_length = reply.streaming() &&
+                    (reply.status() == http_code::not_modified ||
+                     (input.method() == "HEAD" && reply.status() != http_code::no_content && reply.status() != http_code::reset_content));
+                bool encoded = encode_response_fields(reply, fields, preserve_length);
                 if (encoded) {
-                    encoded = valid_content_length(fields, reply.body().size(), body_allowed || input.method() == "HEAD");
+                    encoded = valid_content_length(fields, reply.body().size(), body_allowed || (input.method() == "HEAD" && !reply.streaming()));
                 }
                 if (!encoded) {
                     reply = response{http_code::internal_server_error};
@@ -1003,11 +1193,20 @@ namespace rainy::networking::http::http2 {
             {
                 foundation::concurrency::unique_lock lock(s.mutex);
                 selected->handling = false;
-                if (selected->state != stream_state::closed && !prepared) {
+                selected->discard_input = true;
+                if (selected->can_receive()) {
+                    s.update_window(selected->id, static_cast<std::uint32_t>(selected->incoming_body.size()));
+                }
+                selected->incoming_body.clear();
+                if (selected->input_error == std::errc::message_size && read_error != selected->input_error) {
+                    s.reset(*selected, error_code::cancel, selected->input_error);
+                } else if (selected->state != stream_state::closed && !prepared) {
                     s.reset(*selected, error_code::internal_error, std::make_error_code(std::errc::io_error));
                 } else if (selected->state != stream_state::closed) {
                     selected->outgoing_headers = utility::move(fields);
                     if (body_allowed) {
+                        auto source = implements::body_access::take(reply);
+                        selected->outgoing_source.swap(source);
                         selected->outgoing_body = reply.body();
                     }
                     selected->outgoing_ready = true;

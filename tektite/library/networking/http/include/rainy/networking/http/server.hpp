@@ -77,6 +77,14 @@ namespace rainy::networking::http {
         std::chrono::milliseconds shutdown_timeout{5000};
         std::size_t max_request_header_size{64u * 1024u};
         std::size_t max_request_body_size{16u * 1024u * 1024u};
+        /**
+         * \lang english
+         * @brief Limits total bytes produced by a response source. Zero removes the limit.
+         *
+         * \lang simp-chinese
+         * @brief 限制响应源产生的总字节数。零表示不限。
+         */
+        std::size_t max_response_body_size{0};
     };
 
     /**

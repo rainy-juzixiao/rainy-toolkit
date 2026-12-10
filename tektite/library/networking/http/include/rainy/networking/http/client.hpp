@@ -74,6 +74,13 @@ namespace rainy::networking::http {
         redirect_policy redirects{redirect_policy::never};
         std::size_t max_redirects{10};
         std::chrono::milliseconds timeout{30000};
+        /**
+         * \lang english
+         * @brief Limits total response bytes for both receive modes. Zero removes the limit.
+         *
+         * \lang simp-chinese
+         * @brief 限制两种接收方式的响应正文总字节数。零表示不限。
+         */
         std::size_t max_response_body_size{16u * 1024u * 1024u};
         client_tls_options tls{};
     };
@@ -220,6 +227,15 @@ namespace rainy::networking::http {
 
         /**
          * \lang english
+         * @brief Passes the final response body to a sink as bytes arrive.
+         *
+         * \lang simp-chinese
+         * @brief 收到最终响应的字节时将其交给接收回调。
+         */
+        result send(const request &message, body_sink sink);
+
+        /**
+         * \lang english
          * @brief Releases idle resources held by the client.
          *
          * \lang simp-chinese
@@ -228,6 +244,7 @@ namespace rainy::networking::http {
         void close_idle_connections() noexcept;
 
     private:
+        result send_impl(const request &message, body_sink *sink);
         struct state;
         core::memory::nebula_ptr<state> state_;
     };

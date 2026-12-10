@@ -24,12 +24,13 @@ namespace rainy::networking::http::http2 {
     class RAINY_TOOLKIT_API connection {
     public:
         connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout,
-                   bool preface_received = false, bool enable_connect = false);
+                   bool preface_received = false, bool enable_connect = false, std::size_t response_limit = 0);
         ~connection();
         connection(const connection &) = delete;
         connection &operator=(const connection &) = delete;
 
         result send(const request &message, implements::deadline limit);
+        result send(const request &message, implements::select_body_sink &select, implements::deadline limit);
         using connect_handler = functional::move_only_delegate<void(stream_channel &)>;
         void accept_connect(connect_handler handler);
         std::error_code wait_for_connect(implements::deadline limit);
@@ -46,6 +47,7 @@ namespace rainy::networking::http::http2 {
 
     private:
         friend class stream_channel;
+        result send_body(const request &message, implements::select_body_sink *select, implements::deadline limit);
         struct state;
         core::memory::nebula_ptr<state> state_;
     };

@@ -15,6 +15,8 @@
  */
 #ifndef RAINY_NETWORKING_HTTP_RESPONSE_HPP
 #define RAINY_NETWORKING_HTTP_RESPONSE_HPP
+#include <rainy/core/memory/shared_ptr.hpp>
+#include <rainy/networking/http/body.hpp>
 #include <rainy/core/text/string_view.hpp>
 #include <rainy/networking/http/message.hpp>
 #include <rainy/networking/http/status.hpp>
@@ -94,6 +96,24 @@ namespace rainy::networking::http {
          * @brief 将给定字节复制到响应体。
          */
         response &body(core::text::string_view value);
+
+        /**
+         * \lang english
+         * @brief Replaces the existing body with a single-use source shared across copies.
+         *
+         * \lang simp-chinese
+         * @brief 用仅能消费一次的源替换现有正文，副本共享该源。
+         */
+        response &source(body_source value);
+
+        /**
+         * \lang english
+         * @brief Reports whether the object still has a streaming body.
+         *
+         * \lang simp-chinese
+         * @brief 检查对象是否仍有流式正文。
+         */
+        RAINY_NODISCARD bool streaming() const noexcept;
         /**
          * \lang english
          * @brief Sets the Content-Type header and replaces the first match if present.
@@ -179,10 +199,12 @@ namespace rainy::networking::http {
         RAINY_NODISCARD static response error() noexcept;
 
     private:
+        friend struct implements::body_access;
         http_code status_{http_code::ok};
         http_version version_{http_version::http_1_1};
         headers_type headers_;
         string_type body_;
+        core::memory::shared_ptr<implements::body_stream> body_stream_;
     };
 
     /**

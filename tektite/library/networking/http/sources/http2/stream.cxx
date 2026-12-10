@@ -39,7 +39,8 @@ namespace rainy::networking::http::http2 {
                    (value.empty() || (value.front() != ' ' && value.front() != '\t' && value.back() != ' ' && value.back() != '\t'));
         }
 
-        bool append_regular_fields(const header_fields &source, header_fields &fields, const bool request_message) {
+        bool append_regular_fields(const header_fields &source, header_fields &fields, const bool request_message,
+                                   const bool preserve_response_length = false) {
             for (const auto &[name_, value]: source) {
                 core::text::string name = name_;
                 for (auto &ch: name) {
@@ -48,7 +49,8 @@ namespace rainy::networking::http::http2 {
                     }
                 }
                 if (connection_specific(name) || implements::has_connection_option(source, name) ||
-                    (request_message && name == "host") || (!request_message && (name == "te" || name == "content-length"))) {
+                    (request_message && name == "host") ||
+                    (!request_message && (name == "te" || (!preserve_response_length && name == "content-length")))) {
                     continue;
                 }
                 if (!regular_field(name, value)) {
@@ -241,13 +243,13 @@ namespace rainy::networking::http::http2 {
         return true;
     }
 
-    bool encode_response_fields(const response &message, header_fields &fields) {
+    bool encode_response_fields(const response &message, header_fields &fields, bool preserve_length) {
         const auto status = static_cast<unsigned>(message.status());
         if (status < 100 || status > 599 || status == 101) {
             return false;
         }
         fields.push_back({":status", implements::decimal_string(status)}); // NOLINT
-        return append_regular_fields(message.headers(), fields, false);
+        return append_regular_fields(message.headers(), fields, false, preserve_length);
     }
 
     bool decode_response_fields(const header_fields &fields, response &message) {
@@ -256,7 +258,7 @@ namespace rainy::networking::http::http2 {
         for (const auto &field: fields) {
             if (field.name == ":status") {
                 if (status || !normal.empty() || field.value.size() != 3 || !implements::parse_decimal(field.value, status) ||
-                    status < 100 || status > 599 || status == 101) {
+                    status < 100 || status > 599) {
                     return false;
                 }
             } else {

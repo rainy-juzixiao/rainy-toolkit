@@ -203,6 +203,14 @@ namespace rainy::networking::http {
     }
 
     result client::send(const request &message) {
+        return send_impl(message, nullptr);
+    }
+
+    result client::send(const request &message, body_sink sink) {
+        return send_impl(message, &sink);
+    }
+
+    result client::send_impl(const request &message, body_sink *sink) {
         if (!state_ || !state_->backend) {
             return std::make_error_code(std::errc::protocol_not_supported);
         }
@@ -246,18 +254,33 @@ namespace rainy::networking::http {
                 target.path("/");
             }
             outgoing.target(target);
-            auto reply = state_->backend->send(outgoing, limit);
             const auto policy = state_->options.redirects;
+            const auto location_of = [](const response &value) -> core::text::string_view {
+                for (const auto &field: value.headers()) {
+                    if (field.name.to_lower_copy() == "location") {
+                        return view(field.value);
+                    }
+                }
+                return {};
+            };
+            implements::select_body_sink select = [&](const response &value) -> body_sink * {
+                if (policy == redirect_policy::never || !is_redirect(value.status())) {
+                    return sink;
+                }
+                const auto location = location_of(value);
+                if (location.empty()) {
+                    return sink;
+                }
+                std::error_code destination_error;
+                const auto destination = resolve_reference(location, target, destination_error);
+                return !destination_error && policy == redirect_policy::same_origin && !same_origin(target, destination)
+                           ? sink : nullptr;
+            };
+            auto reply = sink ? state_->backend->send(outgoing, select, limit) : state_->backend->send(outgoing, limit);
             if (!reply || policy == redirect_policy::never || !is_redirect(reply->status())) {
                 return reply;
             }
-            core::text::string_view location;
-            for (const auto &field: reply->headers()) {
-                if (field.name.to_lower_copy() == "location") {
-                    location = view(field.value);
-                    break;
-                }
-            }
+            const auto location = location_of(*reply);
             if (location.empty()) {
                 return reply;
             }
@@ -268,6 +291,9 @@ namespace rainy::networking::http {
             const bool same = same_origin(target, destination);
             if (!same && policy == redirect_policy::same_origin) {
                 return reply;
+            }
+            if (implements::body_access::upload(outgoing)) {
+                return std::make_error_code(std::errc::protocol_not_supported);
             }
             if (redirects >= state_->options.max_redirects) {
                 return std::make_error_code(std::errc::too_many_symbolic_link_levels);

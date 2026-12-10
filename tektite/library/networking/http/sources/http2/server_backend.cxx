@@ -22,7 +22,7 @@ namespace rainy::networking::http::http2 {
                                  core::memory::shared_ptr<implements::request_dispatch> handler, const server_options &options,
                                  const core::concurrency::atomic<bool> &shutdown, bool preface_received) {
         auto session = core::memory::make_shared<connection>(false, options.max_request_header_size, options.max_request_body_size,
-                                                             options.request_timeout, preface_received);
+                                                             options.request_timeout, preface_received, false, options.max_response_body_size);
         core::collections::vector<foundation::concurrency::thread> workers;
         constexpr std::size_t worker_count = 8;
         workers.reserve(worker_count);
