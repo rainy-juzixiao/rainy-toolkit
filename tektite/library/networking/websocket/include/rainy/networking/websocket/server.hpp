@@ -25,12 +25,13 @@ namespace rainy::networking::websocket {
      * \lang english
      * @brief Listens for and dispatches WebSocket connections.
      *
-     * @brief Each accepted connection is assigned to a worker for its handler invocation.
+     * @brief HTTP/2 streams share the network worker of their connection.
+     * Synchronous handlers for those streams can run concurrently.
      *
      * \lang simp-chinese
      * @brief 监听并分派 WebSocket 连接。
      *
-     * @brief 每条接受的连接由一个工作线程执行处理器。
+     * @brief 同一 HTTP/2 连接上的各条流共享网络工作线程，其同步处理器可并发执行。
      */
     class RAINY_TOOLKIT_API server {
     public:
@@ -96,6 +97,19 @@ namespace rainy::networking::websocket {
              * @brief 返回协商得到的子协议，未协商时返回空视图。
              */
             RAINY_NODISCARD core::text::string_view subprotocol() const noexcept;
+
+            /**
+             * \lang english
+             * @brief Reports the negotiated transport.
+             *
+             * @brief Returns automatic when the connection is closed.
+             *
+             * \lang simp-chinese
+             * @brief 返回已协商的传输方式。
+             *
+             * @brief 连接关闭时返回 automatic。
+             */
+            RAINY_NODISCARD transport_policy negotiated_transport() const noexcept;
 
             /**
              * \lang english

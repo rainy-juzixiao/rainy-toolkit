@@ -18,7 +18,7 @@
 
 namespace rainy::networking::websocket::implements {
     namespace {
-        std::error_code read_exact(foundation::io::net::implements::deadline_stream &wire, core::text::string &pending,
+        std::error_code read_exact(message_channel &wire, core::text::string &pending,
                                    char *bytes, std::size_t count) noexcept {
             const auto buffered = pending.size() < count ? pending.size() : count;
             for (std::size_t i = 0; i < buffered; ++i) {
@@ -35,7 +35,7 @@ namespace rainy::networking::websocket::implements {
                     return error;
                 }
                 if (read == 0) {
-                    return std::make_error_code(std::errc::connection_reset);
+                    return wire.end_of_input();
                 }
                 offset += read;
             }
@@ -79,7 +79,7 @@ namespace rainy::networking::websocket::implements {
         return bytes;
     }
 
-    std::error_code read_frame(foundation::io::net::implements::deadline_stream &wire, core::text::string &pending,
+    std::error_code read_frame(message_channel &wire, core::text::string &pending,
                                frame &value, bool expect_mask, bool fragmented, std::size_t remaining) {
         char header[2];
         if (const auto error = read_exact(wire, pending, header, sizeof(header))) {
@@ -138,7 +138,7 @@ namespace rainy::networking::websocket::implements {
         return {};
     }
 
-    std::error_code write_frame(foundation::io::net::implements::deadline_stream &wire, opcode code,
+    std::error_code write_frame(message_channel &wire, opcode code,
                                 core::text::string_view payload, bool mask) {
         core::text::string output;
         output += static_cast<char>(0x80 | static_cast<unsigned>(code));

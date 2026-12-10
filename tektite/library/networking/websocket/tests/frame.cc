@@ -15,6 +15,7 @@
  */
 #include <catch2/catch_test_macros.hpp>
 #include <rainy/networking/websocket/implements/frame.hpp>
+#include <rainy/networking/websocket/implements/h1_transport.hpp>
 #include <rainy/networking/websocket/implements/utf8.hpp>
 
 namespace {
@@ -28,7 +29,8 @@ namespace {
 }
 
 TEST_CASE("WebSocket decodes frame lengths and the RFC masking vector", "[websocket-frame]") {
-    rainy::foundation::io::net::implements::deadline_stream wire;
+    rainy::foundation::io::net::implements::deadline_stream stream;
+    h1_transport wire(stream);
     auto input = bytes("\x81\x85\x37\xfa\x21\x3d\x7f\x9f\x4d\x51\x58");
     frame value;
     REQUIRE_FALSE(read_frame(wire, input, value, true, false, 5));
@@ -55,7 +57,8 @@ TEST_CASE("WebSocket decodes frame lengths and the RFC masking vector", "[websoc
 }
 
 TEST_CASE("WebSocket rejects invalid frame metadata before reading a payload", "[websocket-frame]") {
-    rainy::foundation::io::net::implements::deadline_stream wire;
+    rainy::foundation::io::net::implements::deadline_stream stream;
+    h1_transport wire(stream);
     frame value;
     auto unmasked = bytes("\x81\x00");
     CHECK(read_frame(wire, unmasked, value, true, false, 1000) == std::errc::protocol_error);

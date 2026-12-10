@@ -17,7 +17,7 @@
 #define RAINY_NETWORKING_WEBSOCKET_IMPLEMENTS_FRAME_HPP
 #include <cstdint>
 #include <system_error>
-#include <rainy/foundation/io/network/implements/deadline_stream.hpp>
+#include <rainy/networking/websocket/implements/channel.hpp>
 #include <rainy/networking/websocket/frame.hpp>
 
 namespace rainy::networking::websocket::implements {
@@ -34,9 +34,9 @@ namespace rainy::networking::websocket::implements {
     RAINY_TOOLKIT_API std::uint16_t read_close_code(core::text::string_view payload) noexcept;
     core::text::string close_payload(close_code code, core::text::string_view reason);
 
-    RAINY_TOOLKIT_API std::error_code read_frame(foundation::io::net::implements::deadline_stream &wire, core::text::string &pending,
+    RAINY_TOOLKIT_API std::error_code read_frame(message_channel &wire, core::text::string &pending,
                                frame &value, bool expect_mask, bool fragmented, std::size_t remaining);
-    RAINY_TOOLKIT_API std::error_code write_frame(foundation::io::net::implements::deadline_stream &wire, opcode code,
+    RAINY_TOOLKIT_API std::error_code write_frame(message_channel &wire, opcode code,
                                 core::text::string_view payload, bool mask);
 }
 #endif

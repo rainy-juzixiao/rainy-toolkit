@@ -18,6 +18,7 @@
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/websocket/implements/connection.hpp>
+#include <rainy/networking/websocket/implements/h2_transport.hpp>
 #include <rainy/networking/websocket/server.hpp>
 
 namespace rainy::networking::websocket {
@@ -71,7 +72,17 @@ namespace rainy::networking::websocket {
                 session.wire.set_deadline(after(options.idle_timeout));
                 std::error_code error;
                 if (tls) {
-                    error = session.wire.handshake(*tls);
+                    error = session.wire.handshake(*tls, {}, false, {});
+                }
+                if (!error && tls) {
+                    const auto protocol = session.wire.negotiated_protocol();
+                    if (protocol == "h2" && options.transport != transport_policy::http_1_1) {
+                        serve_h2(session.wire);
+                        return;
+                    }
+                    if (options.transport == transport_policy::http_2 || (!protocol.empty() && protocol != "http/1.1")) {
+                        error = std::make_error_code(std::errc::protocol_not_supported);
+                    }
                 }
                 if (!error) {
                     error = implements::accept_upgrade(session.wire, options.subprotocols, peer.request, session.selected);
@@ -82,6 +93,11 @@ namespace rainy::networking::websocket {
                 if (error) {
                     session.discard();
                 }
+                invoke(peer, error);
+            }
+
+            void invoke(connection::state &peer, std::error_code error) {
+                auto &session = peer.session;
                 connection handle(peer);
                 try {
                     handler(error, handle);
@@ -96,6 +112,57 @@ namespace rainy::networking::websocket {
                     } else {
                         static_cast<void>(handle.close());
                     }
+                }
+            }
+
+            void serve_h2(http::http1::connection &wire) {
+                http::http2::connection multiplex(false, 65536, options.max_message_size, options.idle_timeout, false, true);
+                multiplex.accept_connect([&](http::http2::stream_channel &stream) {
+                    connection::state peer(options);
+                    if (!implements::accept_h2_upgrade(stream, options.subprotocols, peer.session.selected)) {
+                        return;
+                    }
+                    implements::h2_transport channel(stream);
+                    peer.request = stream.upgrade_request();
+                    peer.session.mark_upgraded(channel);
+                    peer.session.attach_stop(stopping, shutdown_limit);
+                    {
+                        foundation::concurrency::unique_lock lock(mutex);
+                        h2_active.push_back(&peer.session);
+                    }
+                    try {
+                        invoke(peer, {});
+                    } catch (...) {
+                        peer.session.discard();
+                    }
+                    {
+                        foundation::concurrency::unique_lock lock(mutex);
+                        const auto entry = core::algorithm::find(h2_active.begin(), h2_active.end(), &peer.session);
+                        h2_active.erase(entry);
+                    }
+                });
+
+                const http::implements::request_dispatch ordinary = [](const http::request &) {
+                    return http::response{http::http_code::not_found};
+                };
+                core::collections::vector<foundation::concurrency::thread> dispatchers;
+                dispatchers.reserve(worker_count);
+                try {
+                    for (std::size_t i = 0; i < worker_count; ++i) {
+                        dispatchers.emplace_back([&] { multiplex.dispatch(ordinary); });
+                    }
+                } catch (...) {
+                    multiplex.stop();
+                }
+                const core::concurrency::atomic<bool> no_cancel{false};
+                wire.set_cancel_flag(no_cancel);
+                const auto error = multiplex.run(wire, &stopping, options.shutdown_timeout);
+                wire.set_cancel_flag(stopping);
+                if (error) {
+                    wire.interrupt();
+                }
+                for (auto &dispatcher: dispatchers) {
+                    dispatcher.join();
                 }
             }
 
@@ -148,6 +215,13 @@ namespace rainy::networking::websocket {
                 {
                     foundation::concurrency::unique_lock lock(mutex);
                     queue.clear();
+                    for (auto *session: h2_active) {
+                        try {
+                            session->request_shutdown(shutdown_limit);
+                        } catch (...) {
+                            session->interrupt();
+                        }
+                    }
                     for (const auto &peer: active) {
                         snapshot[count++] = peer;
                     }
@@ -161,6 +235,9 @@ namespace rainy::networking::websocket {
                 }
                 foundation::concurrency::unique_lock lock(mutex);
                 if (!ready.wait_until(lock, shutdown_limit, [&] { return workers == 0; })) {
+                    for (auto *session: h2_active) {
+                        session->interrupt();
+                    }
                     for (const auto &peer: active) {
                         peer->session.interrupt();
                     }
@@ -174,6 +251,7 @@ namespace rainy::networking::websocket {
             foundation::concurrency::condition_variable ready;
             core::collections::vector<connection_ptr> queue;
             core::collections::vector<connection_ptr> active;
+            core::collections::vector<implements::session *> h2_active;
             core::concurrency::atomic<bool> stopping{false};
             implements::deadline shutdown_limit{};
             std::size_t workers{};
@@ -217,6 +295,10 @@ namespace rainy::networking::websocket {
         return state_->session.selected;
     }
 
+    transport_policy server::connection::negotiated_transport() const noexcept {
+        return state_->session.negotiated_transport();
+    }
+
     core::text::string_view server::connection::path() const noexcept {
         return state_->request.target().path();
     }
@@ -246,12 +328,15 @@ namespace rainy::networking::websocket {
         if (!implements::valid_protocols(state_->options.subprotocols)) {
             return std::make_error_code(std::errc::invalid_argument);
         }
+        if (!state_->options.tls && state_->options.transport == transport_policy::http_2) {
+            return std::make_error_code(std::errc::protocol_not_supported);
+        }
         core::memory::nebula_ptr<context> tls;
         if (state_->options.tls) {
 #if RAINY_HAS_OPENSSL
             try {
                 tls = core::memory::make_nebula<context>(foundation::io::net::ssl::method::tls_server);
-                if (const auto error = implements::configure_server_tls(*tls, *state_->options.tls)) {
+                if (const auto error = implements::configure_server_tls(*tls, *state_->options.tls, state_->options.transport)) {
                     return error;
                 }
             } catch (const std::system_error &) {

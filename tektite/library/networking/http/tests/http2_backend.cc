@@ -330,6 +330,19 @@ TEST_CASE("HTTP/2 separates stream header errors from connection errors") {
               static_cast<std::uint32_t>(error_code::protocol_error));
     }
 
+    SECTION("extended CONNECT setting rejects values other than zero and one") {
+        rainy::core::text::string settings;
+        settings += static_cast<char>(0);
+        settings += static_cast<char>(settings_enable_connect_protocol);
+        append_uint32(settings, 2);
+        send_raw(wire, encode_frame(frame_type::settings, 0, 0, settings));
+        REQUIRE(read_peer_frame(wire).header.type == frame_type::settings);
+        const auto close = read_peer_frame(wire);
+        REQUIRE(close.header.type == frame_type::goaway);
+        CHECK(read_uint32(rainy::core::text::string_view{close.payload}.substr(4)) ==
+              static_cast<std::uint32_t>(error_code::protocol_error));
+    }
+
     SECTION("malformed headers reset streams and connection window overflow closes the connection") {
         send_raw(wire, encode_frame(frame_type::settings, 0, 0, {}));
         REQUIRE(read_peer_frame(wire).header.type == frame_type::settings);
@@ -361,7 +374,8 @@ TEST_CASE("HTTP/2 separates stream header errors from connection errors") {
                                                                                          "\x01"
                                                                                          "v"
                                                                                          "\x84",
-                                                                                         6}};
+                                                                                         6},
+                                                       rainy::core::text::string{"\x00\x09:protocol\x09websocket", 21} + valid};
         std::uint32_t id = 1;
         for (const auto &block: malformed) {
             send_raw(wire, encode_frame(frame_type::headers, end_headers | end_stream, id, block));

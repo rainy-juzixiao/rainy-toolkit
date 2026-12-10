@@ -18,11 +18,24 @@
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/websocket.hpp>
 #include <rainy/networking/websocket/implements/frame.hpp>
+#include <rainy/networking/websocket/implements/h1_transport.hpp>
 #include <rainy/networking/websocket/implements/handshake.hpp>
 #include <rainy/networking/websocket/implements/base64.hpp>
 #include <rainy/networking/websocket/implements/sha1.hpp>
 
 namespace rainy::networking::websocket::test {
+    template <typename... Args>
+    std::error_code read_frame(http::http1::connection &wire, Args &&...args) {
+        implements::h1_transport channel(wire);
+        return implements::read_frame(channel, utility::forward<Args>(args)...);
+    }
+
+    template <typename... Args>
+    std::error_code write_frame(http::http1::connection &wire, Args &&...args) {
+        implements::h1_transport channel(wire);
+        return implements::write_frame(channel, utility::forward<Args>(args)...);
+    }
+
     using foundation::io::net::implements::after;
 
     inline core::text::string url(std::uint16_t port, core::text::string_view scheme = "ws",
@@ -304,7 +317,7 @@ TEST_CASE("WebSocket client handles a coalesced first frame and pongs between fr
         }
         auto pending = peer.input.release_buffered();
         implements::frame reply;
-        if (const auto error = implements::read_frame(peer, pending, reply, true, false, 125)) {
+        if (const auto error = test::read_frame(peer, pending, reply, true, false, 125)) {
             return error;
         }
         return reply.code == implements::opcode::pong && reply.payload == "p"
@@ -344,7 +357,7 @@ TEST_CASE("WebSocket client closes on invalid UTF-8 or oversized fragmented inpu
         }
         auto pending = peer.input.release_buffered();
         implements::frame reply;
-        if (const auto error = implements::read_frame(peer, pending, reply, true, false, 125)) {
+        if (const auto error = test::read_frame(peer, pending, reply, true, false, 125)) {
             return error;
         }
         return reply.code == implements::opcode::close && reply.payload.size() >= 2 &&
@@ -388,6 +401,12 @@ TEST_CASE("WebSocket client exchanges a message over verified TLS", "[websocket-
     identity.private_key_file = root + "../../http/tests/fixtures/localhost-test-key.pem";
 #endif
     auto server_config = test::local_options();
+    auto expected = transport_policy::http_2;
+    SECTION("TLS automatic mode negotiates HTTP/2") {}
+    SECTION("Automatic client reconnects to an HTTP/1.1 TLS listener") {
+        server_config.transport = transport_policy::http_1_1;
+        expected = transport_policy::http_1_1;
+    }
     server_config.tls = identity;
     rainy::core::concurrency::atomic<bool> authenticated{false};
     test::running_server fixture(server_config);
@@ -402,12 +421,14 @@ TEST_CASE("WebSocket client exchanges a message over verified TLS", "[websocket-
     options.authorization = "Bearer test-token";
     client agent(options);
     REQUIRE(agent.connect(test::url(fixture.port, "wss")));
+    CHECK(agent.negotiated_transport() == expected);
     REQUIRE(agent.send(message_type::text, "secure"));
     message reply;
     REQUIRE(agent.receive(reply));
     CHECK(reply.data == "secure");
     CHECK(authenticated.load());
     REQUIRE(agent.close());
+    CHECK(agent.negotiated_transport() == transport_policy::automatic);
 }
 #endif
 
@@ -449,11 +470,11 @@ TEST_CASE("WebSocket server survives a throwing handler", "[websocket-server]") 
     REQUIRE(test::response_head(failed).status() == rainy::networking::http::http_code::switching_protocols);
     auto pending = failed.input.release_buffered();
     implements::frame shutdown;
-    REQUIRE_FALSE(implements::read_frame(failed, pending, shutdown, false, false, 125));
+    REQUIRE_FALSE(test::read_frame(failed, pending, shutdown, false, false, 125));
     REQUIRE(shutdown.code == implements::opcode::close);
     REQUIRE(shutdown.payload.size() >= 2);
     CHECK(implements::read_close_code(shutdown.payload) == 1011);
-    REQUIRE_FALSE(implements::write_frame(failed, implements::opcode::close, shutdown.payload, true));
+    REQUIRE_FALSE(test::write_frame(failed, implements::opcode::close, shutdown.payload, true));
 
     client agent;
     REQUIRE(agent.connect(test::url(fixture.port)));
@@ -503,7 +524,7 @@ TEST_CASE("WebSocket server stop sends going-away to an in-flight connection", "
     fixture.service.stop();
     auto pending = peer.input.release_buffered();
     implements::frame shutdown;
-    REQUIRE_FALSE(implements::read_frame(peer, pending, shutdown, false, false, 125));
+    REQUIRE_FALSE(test::read_frame(peer, pending, shutdown, false, false, 125));
     REQUIRE(shutdown.code == implements::opcode::close);
     REQUIRE(shutdown.payload.size() == 2);
     CHECK(implements::read_close_code(shutdown.payload) == 1001);
@@ -520,7 +541,7 @@ TEST_CASE("WebSocket client bounds the wait for a close acknowledgement", "[webs
         }
         auto pending = peer.input.release_buffered();
         implements::frame close;
-        if (const auto error = implements::read_frame(peer, pending, close, true, false, 125)) {
+        if (const auto error = test::read_frame(peer, pending, close, true, false, 125)) {
             return error;
         }
         if (close.code != implements::opcode::close || close.payload.size() != 2 || implements::read_close_code(close.payload) != 1000) {

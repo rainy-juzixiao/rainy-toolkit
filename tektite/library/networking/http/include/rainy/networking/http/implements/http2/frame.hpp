@@ -51,6 +51,7 @@ namespace rainy::networking::http::http2 {
         http_1_1_required
     };
 
+    inline constexpr unsigned settings_enable_connect_protocol = 0x8;
     inline constexpr std::uint32_t max_stream_id = 0x7fffffffu;
     inline constexpr std::uint32_t default_frame_size = 16384;
     inline constexpr std::uint32_t max_frame_size = 0xffffffu;

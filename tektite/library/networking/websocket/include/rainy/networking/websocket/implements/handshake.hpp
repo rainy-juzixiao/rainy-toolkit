@@ -16,6 +16,7 @@
 #ifndef RAINY_NETWORKING_WEBSOCKET_IMPLEMENTS_HANDSHAKE_HPP
 #define RAINY_NETWORKING_WEBSOCKET_IMPLEMENTS_HANDSHAKE_HPP
 #include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/implements/http2/stream_channel.hpp>
 #include <rainy/networking/websocket/options.hpp>
 
 namespace rainy::networking::websocket::implements {
@@ -23,9 +24,16 @@ namespace rainy::networking::websocket::implements {
 
     RAINY_TOOLKIT_API core::text::string accept_key(core::text::string_view key);
     bool valid_protocols(const subprotocols &protocols) noexcept;
-    std::error_code configure_server_tls(foundation::io::net::ssl::context &context, const server_tls_options &options);
+    std::error_code configure_server_tls(foundation::io::net::ssl::context &context, const server_tls_options &options,
+                                         transport_policy transport);
     std::error_code connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
                                         core::text::string &selected, std::uint16_t &status);
+    std::error_code connect_h2_tls(http::http1::connection &wire, const client_options &options,
+                                     core::text::string_view url, http::request_target &target, bool &fallback,
+                                     foundation::io::net::implements::deadline limit);
+    bool build_h2_request(const client_options &options, const http::request_target &target, http::header_fields &fields);
+    bool validate_h2_response(const http::header_fields &fields, const subprotocols &protocols, core::text::string &selected);
+    bool accept_h2_upgrade(http::http2::stream_channel &channel, const subprotocols &protocols, core::text::string &selected);
     RAINY_TOOLKIT_API std::error_code accept_upgrade(http::http1::connection &wire, const subprotocols &protocols, http::request &request,
                                     core::text::string &selected);
 }

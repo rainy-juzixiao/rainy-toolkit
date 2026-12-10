@@ -18,18 +18,24 @@
 
 #include <rainy/foundation/io/network/implements/deadline_stream.hpp>
 #include <rainy/networking/http/implements/backend.hpp>
-#include <rainy/networking/http/implements/http2/stream.hpp>
+#include <rainy/networking/http/implements/http2/stream_channel.hpp>
 
 namespace rainy::networking::http::http2 {
-    class connection {
+    class RAINY_TOOLKIT_API connection {
     public:
         connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout,
-                   bool preface_received = false);
+                   bool preface_received = false, bool enable_connect = false);
         ~connection();
         connection(const connection &) = delete;
         connection &operator=(const connection &) = delete;
 
         result send(const request &message, implements::deadline limit);
+        using connect_handler = functional::move_only_delegate<void(stream_channel &)>;
+        void accept_connect(connect_handler handler);
+        std::error_code wait_for_connect(implements::deadline limit);
+        core::memory::nebula_ptr<stream_channel> open_connect(core::text::string_view protocol, header_fields headers,
+                                                            implements::deadline limit, std::uint16_t &status,
+                                                            std::error_code &error);
         bool can_accept() const noexcept;
         bool close_if_idle();
         bool closed() const noexcept;
@@ -39,6 +45,7 @@ namespace rainy::networking::http::http2 {
         void dispatch(const implements::request_dispatch &handler);
 
     private:
+        friend class stream_channel;
         struct state;
         core::memory::nebula_ptr<state> state_;
     };

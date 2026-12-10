@@ -149,12 +149,28 @@ namespace rainy::networking::http::http2 {
         return append_regular_fields(message.headers(), fields, true) && valid_content_length(fields, message.body().size(), true);
     }
 
-    bool decode_request_fields(const header_fields &fields, request &message) {
+    bool encode_connect_fields(const request_target &target, core::text::string_view protocol,
+                               const header_fields &headers, header_fields &fields) {
+        if (!implements::is_token(protocol)) {
+            return false;
+        }
+        request message{"GET", target, http_version::http_2};
+        message.headers(headers);
+        if (!encode_request_fields(message, fields)) {
+            return false;
+        }
+        fields[0].value = "CONNECT";
+        fields.insert(fields.begin() + 1, header_field{":protocol", core::text::string(protocol)});
+        return true;
+    }
+
+    bool decode_request_fields(const header_fields &fields, request &message, core::text::string *protocol) {
         const core::text::string *method = nullptr;
         const core::text::string *scheme = nullptr;
         const core::text::string *path = nullptr;
         const core::text::string *address = nullptr;
         const core::text::string *host = nullptr;
+        const core::text::string *extended = nullptr;
         header_fields regular;
         for (const auto &field: fields) {
             if (field.name.empty()) {
@@ -174,6 +190,10 @@ namespace rainy::networking::http::http2 {
                     }
                 } else if (field.name == ":path") {
                     if (!set_once(path, field.value)) {
+                        return false;
+                    }
+                } else if (field.name == ":protocol") {
+                    if (!set_once(extended, field.value)) {
                         return false;
                     }
                 } else if (field.name == ":authority") {
@@ -199,7 +219,10 @@ namespace rainy::networking::http::http2 {
             !implements::parse_authority(address ? *address : *host, target, error) || (target.port() && *target.port() == 0)) {
             return false;
         }
-        if (*method == "CONNECT") {
+        if (extended && (*method != "CONNECT" || !protocol || !address || !implements::is_token(*extended))) {
+            return false;
+        }
+        if (*method == "CONNECT" && !extended) {
             if (scheme || path || !address || !target.port()) {
                 return false;
             }
@@ -212,6 +235,9 @@ namespace rainy::networking::http::http2 {
         }
         message = request{*method, utility::move(target), http_version::http_2};
         message.headers(utility::move(regular));
+        if (extended) {
+            *protocol = *extended;
+        }
         return true;
     }
 

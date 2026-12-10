@@ -13,10 +13,33 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/websocket/client.hpp>
+#include <rainy/networking/websocket/implements/h2_transport.hpp>
 #include <rainy/networking/websocket/implements/connection.hpp>
 
 namespace rainy::networking::websocket {
+    namespace {
+        class h2_client {
+        public:
+            explicit h2_client(const client_options &options) : connection{true, 65536, options.max_message_size,
+                                                                        options.handshake_timeout} {}
+            ~h2_client() { stop(); }
+
+            void stop() {
+                if (worker.joinable()) {
+                    connection.stop();
+                    worker.join();
+                }
+            }
+
+            http::http2::connection connection;
+            foundation::concurrency::thread worker;
+            core::memory::nebula_ptr<http::http2::stream_channel> stream;
+            core::memory::nebula_ptr<implements::h2_transport> channel;
+        };
+    }
+
     struct client::state {
         explicit state(client_options value) : options{utility::move(value)} {
         }
@@ -24,6 +47,7 @@ namespace rainy::networking::websocket {
         const client_options options;
         std::uint16_t handshake_status{};
         core::memory::nebula_ptr<implements::session> connection;
+        core::memory::nebula_ptr<h2_client> h2;
     };
 
     client::client(client_options options) : state_{core::memory::make_nebula<state>(utility::move(options))} {
@@ -39,14 +63,65 @@ namespace rainy::networking::websocket {
         if (is_open()) {
             return implements::operation_result(std::make_error_code(std::errc::already_connected));
         }
+        state_->h2.reset();
         state_->connection.reset();
         state_->handshake_status = 0;
-        auto connection = core::memory::make_nebula<implements::session>(true, state_->options.idle_timeout,
-                                                                        state_->options.max_message_size);
-        if (const auto error = implements::connect_and_upgrade(connection->wire, state_->options, url, connection->selected,
+        const auto &options = state_->options;
+        auto connection = core::memory::make_nebula<implements::session>(true, options.idle_timeout, options.max_message_size);
+        std::error_code fallback_error;
+        if (options.transport != transport_policy::http_1_1) {
+            const auto scheme = url.find("://");
+            const bool cleartext = scheme != core::text::string_view::npos &&
+                                   core::text::string(url.substr(0, scheme)).to_lower_copy() == "ws";
+            if (!cleartext || options.transport == transport_policy::http_2) {
+                auto h2 = core::memory::make_nebula<h2_client>(options);
+                auto &wire = connection->wire;
+                auto *driver = h2.get();
+                http::request_target target;
+                bool fallback = false;
+                const auto limit = foundation::io::net::implements::after(options.handshake_timeout);
+                auto error = implements::connect_h2_tls(wire, options, url, target, fallback, limit);
+                if (!error) {
+                    try {
+                        h2->worker.start([driver, &wire] { driver->connection.run(wire); });
+                    } catch (const std::system_error &failure) {
+                        return implements::operation_result(failure.code());
+                    }
+                    error = h2->connection.wait_for_connect(limit);
+                    fallback = error == std::errc::protocol_not_supported;
+                }
+                if (!error) {
+                    http::header_fields fields;
+                    if (!implements::build_h2_request(options, target, fields)) {
+                        return implements::operation_result(std::make_error_code(std::errc::invalid_argument));
+                    }
+                    h2->stream = h2->connection.open_connect("websocket", utility::move(fields), limit,
+                                                             state_->handshake_status, error);
+                    if (!error && !implements::validate_h2_response(h2->stream->headers(), options.subprotocols,
+                                                                     connection->selected)) {
+                        error = std::make_error_code(std::errc::protocol_error);
+                        h2->stream->reset(error);
+                    }
+                    if (!error) {
+                        h2->channel = core::memory::make_nebula<implements::h2_transport>(*h2->stream);
+                        connection->mark_upgraded(*h2->channel);
+                        state_->connection = utility::move(connection);
+                        state_->h2 = utility::move(h2);
+                        return implements::operation_result();
+                    }
+                }
+                if (!fallback || options.transport == transport_policy::http_2) {
+                    return implements::operation_result(error);
+                }
+                fallback_error = error;
+                h2.reset();
+                connection->wire.close();
+            }
+        }
+        if (const auto error = implements::connect_and_upgrade(connection->wire, options, url, connection->selected,
                                                                 state_->handshake_status)) {
             connection->discard();
-            return implements::operation_result(error);
+            return implements::operation_result(fallback_error ? fallback_error : error);
         }
         connection->mark_upgraded();
         state_->connection = utility::move(connection);
@@ -58,27 +133,38 @@ namespace rainy::networking::websocket {
     }
 
     result client::send(message_type type, core::text::string_view payload) {
-        return is_open() ? state_->connection->send(type, payload)
+        return state_ && state_->connection ? state_->connection->send(type, payload)
                          : implements::operation_result(std::make_error_code(std::errc::not_connected));
     }
 
     result client::receive(message &out) {
-        return is_open() ? state_->connection->receive(out)
+        return state_ && state_->connection ? state_->connection->receive(out)
                          : implements::operation_result(std::make_error_code(std::errc::not_connected));
     }
 
     result client::ping(core::text::string_view payload) {
-        return is_open() ? state_->connection->ping(payload)
+        return state_ && state_->connection ? state_->connection->ping(payload)
                          : implements::operation_result(std::make_error_code(std::errc::not_connected));
     }
 
     result client::close(close_code code, core::text::string_view reason) {
-        return is_open() ? state_->connection->close(code, reason)
-                         : implements::operation_result(std::make_error_code(std::errc::not_connected));
+        if (!state_ || !state_->connection) {
+            return implements::operation_result(std::make_error_code(std::errc::not_connected));
+        }
+        auto result = state_->connection->close(code, reason);
+        if (state_->h2 && !state_->connection->is_open()) {
+            state_->h2->stop();
+            state_->connection->wire.close();
+        }
+        return result;
     }
 
     bool client::is_open() const noexcept {
         return state_ && state_->connection && state_->connection->is_open();
+    }
+
+    transport_policy client::negotiated_transport() const noexcept {
+        return is_open() ? state_->connection->negotiated_transport() : transport_policy::automatic;
     }
 
     core::text::string_view client::subprotocol() const noexcept {

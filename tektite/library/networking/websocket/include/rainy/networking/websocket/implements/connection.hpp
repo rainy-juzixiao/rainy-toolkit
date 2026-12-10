@@ -18,6 +18,7 @@
 #include <rainy/core/concurrency/atomic.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
 #include <rainy/networking/websocket/implements/frame.hpp>
+#include <rainy/networking/websocket/implements/h1_transport.hpp>
 #include <rainy/networking/websocket/implements/handshake.hpp>
 #include <rainy/networking/websocket/result.hpp>
 
@@ -32,6 +33,8 @@ namespace rainy::networking::websocket::implements {
 
         void attach_stop(const core::concurrency::atomic<bool> &stop, const deadline &limit) noexcept;
         void mark_upgraded();
+        void mark_upgraded(message_channel &channel) noexcept;
+        transport_policy negotiated_transport() const noexcept;
         bool is_open() const noexcept;
         result send(message_type type, core::text::string_view payload);
         result receive(message &out);
@@ -46,6 +49,7 @@ namespace rainy::networking::websocket::implements {
         core::text::string selected;
 
     private:
+        std::error_code closed_error() const noexcept;
         std::error_code transmit(opcode code, core::text::string_view payload, deadline limit);
         std::error_code receive_locked(message *out, deadline limit, bool awaiting_close);
         std::error_code handle_control(const frame &value, deadline limit, bool awaiting_close);
@@ -56,6 +60,8 @@ namespace rainy::networking::websocket::implements {
         const bool client_;
         const std::chrono::milliseconds timeout_;
         const std::size_t limit_;
+        h1_transport h1_{wire};
+        message_channel *channel_{&h1_};
         core::text::string pending_;
         foundation::concurrency::mutex operation_mutex_;
         foundation::concurrency::mutex socket_mutex_;

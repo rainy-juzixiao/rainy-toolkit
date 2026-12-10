@@ -41,6 +41,10 @@ namespace rainy::networking::http::http2 {
         core::text::string outgoing_body;
         core::text::string incoming_body;
         std::size_t written{};
+        core::text::string tunnel_protocol;
+        core::text::string tunnel_input;
+        std::size_t tunnel_offset{};
+        bool tunnel_accepted{false};
         request incoming_request;
         response incoming_response;
         core::text::string method;
@@ -61,7 +65,9 @@ namespace rainy::networking::http::http2 {
     };
 
     bool encode_request_fields(const request &message, header_fields &fields);
-    bool decode_request_fields(const header_fields &fields, request &message);
+    RAINY_TOOLKIT_API bool encode_connect_fields(const request_target &target, core::text::string_view protocol,
+                                                 const header_fields &headers, header_fields &fields);
+    bool decode_request_fields(const header_fields &fields, request &message, core::text::string *protocol = nullptr);
     bool encode_response_fields(const response &message, header_fields &fields);
     bool decode_response_fields(const header_fields &fields, response &message);
     bool valid_trailers(const header_fields &fields) noexcept;

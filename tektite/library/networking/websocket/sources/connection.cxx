@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/networking/websocket/implements/connection.hpp>
 #include <rainy/networking/websocket/implements/utf8.hpp>
 
@@ -36,7 +37,7 @@ namespace rainy::networking::websocket::implements {
     void session::attach_stop(const core::concurrency::atomic<bool> &stop, const deadline &limit) noexcept {
         stop_ = &stop;
         shutdown_limit_ = &limit;
-        wire.set_cancel_flag(stop);
+        channel_->set_cancel_flag(stop);
     }
 
     void session::mark_upgraded() {
@@ -44,30 +45,40 @@ namespace rainy::networking::websocket::implements {
         open_.store(true);
     }
 
+    void session::mark_upgraded(message_channel &channel) noexcept {
+        channel_ = &channel;
+        open_.store(true);
+    }
+
+    transport_policy session::negotiated_transport() const noexcept {
+        return is_open() ? (channel_ == &h1_ ? transport_policy::http_1_1 : transport_policy::http_2)
+                         : transport_policy::automatic;
+    }
+
     bool session::is_open() const noexcept {
-        return open_.load();
+        return open_.load() && !channel_->failed();
+    }
+
+    std::error_code session::closed_error() const noexcept {
+        return channel_->failed() ? std::make_error_code(std::errc::connection_aborted) : not_connected();
     }
 
     std::error_code session::transmit(opcode code, core::text::string_view payload, deadline limit) {
-        wire.set_deadline(limit);
-        wire.set_cancel_flag(no_cancel_);
-        return write_frame(wire, code, payload, client_);
+        channel_->set_deadline(limit);
+        channel_->set_cancel_flag(no_cancel_);
+        return write_frame(*channel_, code, payload, client_);
     }
 
     void session::finish(bool graceful) noexcept {
         open_.store(false);
         foundation::concurrency::unique_lock lock(socket_mutex_);
-        if (graceful) {
-            wire.close();
-        } else {
-            wire.abort();
-        }
+        channel_->finish(graceful);
     }
 
     void session::interrupt() noexcept {
         foundation::concurrency::unique_lock lock(socket_mutex_);
         open_.store(false);
-        wire.interrupt();
+        channel_->interrupt();
     }
 
     void session::discard() noexcept {
@@ -92,7 +103,7 @@ namespace rainy::networking::websocket::implements {
     result session::send(message_type type, core::text::string_view payload) {
         foundation::concurrency::unique_lock lock(operation_mutex_);
         if (!is_open()) {
-            return operation_result(not_connected());
+            return operation_result(closed_error());
         }
         if (stop_->load()) {
             return operation_result(std::make_error_code(std::errc::operation_canceled));
@@ -116,7 +127,7 @@ namespace rainy::networking::websocket::implements {
     result session::ping(core::text::string_view payload) {
         foundation::concurrency::unique_lock lock(operation_mutex_);
         if (!is_open()) {
-            return operation_result(not_connected());
+            return operation_result(closed_error());
         }
         if (stop_->load()) {
             return operation_result(std::make_error_code(std::errc::operation_canceled));
@@ -148,7 +159,13 @@ namespace rainy::networking::websocket::implements {
             return error;
         }
         const bool notified = !awaiting_close && !transmit(opcode::close, close_payload(code, {}), limit);
-        finish(notified);
+        if (error == std::errc::protocol_error && channel_ != &h1_) {
+            open_.store(false);
+            foundation::concurrency::unique_lock lock(socket_mutex_);
+            channel_->reset(error);
+        } else {
+            finish(notified);
+        }
         return error;
     }
 
@@ -170,9 +187,16 @@ namespace rainy::networking::websocket::implements {
         if (payload.size() >= 2 && !valid_utf8(payload.substr(2))) {
             return fail(std::make_error_code(std::errc::illegal_byte_sequence), limit, awaiting_close);
         }
-        const auto error = awaiting_close ? std::error_code{} : transmit(opcode::close, payload, limit);
+        const auto close_limit = (core::algorithm::min)(limit, after(std::chrono::seconds{1}));
+        auto error = awaiting_close ? std::error_code{} : transmit(opcode::close, payload, close_limit);
+        if (!error) {
+            channel_->close_write();
+            channel_->set_deadline(close_limit);
+            channel_->set_cancel_flag(no_cancel_);
+            error = channel_->finish_read();
+        }
         finish(!error);
-        return std::make_error_code(std::errc::operation_canceled);
+        return error ? error : std::make_error_code(std::errc::operation_canceled);
     }
 
     std::error_code session::receive_locked(message *out, deadline limit, bool awaiting_close) {
@@ -183,10 +207,10 @@ namespace rainy::networking::websocket::implements {
                 const auto error = stop_->load() ? std::errc::operation_canceled : std::errc::timed_out;
                 return fail(std::make_error_code(error), limit, awaiting_close);
             }
-            wire.set_deadline(limit);
-            wire.set_cancel_flag(*stop_);
+            channel_->set_deadline(limit);
+            channel_->set_cancel_flag(*stop_);
             frame value;
-            if (const auto error = read_frame(wire, pending_, value, !client_, fragmented, limit_ - current.data.size())) {
+            if (const auto error = read_frame(*channel_, pending_, value, !client_, fragmented, limit_ - current.data.size())) {
                 return fail(error, limit, awaiting_close);
             }
             if (control(value.code)) {
@@ -217,13 +241,13 @@ namespace rainy::networking::websocket::implements {
 
     result session::receive(message &out) {
         foundation::concurrency::unique_lock lock(operation_mutex_);
-        return operation_result(is_open() ? receive_locked(&out, after(timeout_), false) : not_connected());
+        return operation_result(is_open() ? receive_locked(&out, after(timeout_), false) : closed_error());
     }
 
     result session::close(close_code code, core::text::string_view reason) {
         foundation::concurrency::unique_lock lock(operation_mutex_);
         if (!is_open()) {
-            return operation_result(not_connected());
+            return operation_result(closed_error());
         }
         if (!valid_close_code(static_cast<std::uint16_t>(code)) || reason.size() > 123) {
             return operation_result(std::make_error_code(std::errc::invalid_argument));
@@ -240,6 +264,7 @@ namespace rainy::networking::websocket::implements {
             finish(false);
             return operation_result(error);
         }
+        channel_->close_write();
         const auto error = receive_locked(nullptr, limit, true);
         return operation_result(error == std::errc::operation_canceled && !stop_->load() ? std::error_code{} : error);
     }

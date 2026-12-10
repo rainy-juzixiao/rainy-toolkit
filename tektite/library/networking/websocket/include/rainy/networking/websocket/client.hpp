@@ -144,6 +144,19 @@ namespace rainy::networking::websocket {
          */
         RAINY_NODISCARD core::text::string_view subprotocol() const noexcept;
 
+        /**
+         * \lang english
+         * @brief Reports the negotiated transport.
+         *
+         * @brief Returns automatic when the connection is closed.
+         *
+         * \lang simp-chinese
+         * @brief 返回已协商的传输方式。
+         *
+         * @brief 连接关闭时返回 automatic。
+         */
+        RAINY_NODISCARD transport_policy negotiated_transport() const noexcept;
+
     private:
         struct state;
         core::memory::nebula_ptr<state> state_;

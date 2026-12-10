@@ -59,10 +59,10 @@ namespace rainy::networking::websocket::implements {
                 const auto comma = value.find(',');
                 auto part = value.substr(0, comma);
                 while (!part.empty() && (part.front() == ' ' || part.front() == '\t')) {
-                    part.remove_prefix(1);
+                    part = part.substr(1);
                 }
                 while (!part.empty() && (part.back() == ' ' || part.back() == '\t')) {
-                    part.remove_suffix(1);
+                    part = part.substr(0, part.size() - 1);
                 }
                 if (!token(part)) {
                     return false;
@@ -136,14 +136,14 @@ namespace rainy::networking::websocket::implements {
         }
 
         std::error_code client_handshake(http::http1::connection &wire, const client_tls_options &options,
-                                         const core::text::string &host) {
+                                         const core::text::string &host, bool h2 = false) {
 #if RAINY_HAS_OPENSSL
             using foundation::io::net::ssl::context;
             using foundation::io::net::ssl::method;
             using foundation::io::net::ssl::verify_mode;
             try {
                 context tls(method::tls_client);
-                tls.set_alpn_protos({"http/1.1"});
+                tls.set_alpn_protos({h2 ? "h2" : "http/1.1"});
                 tls.set_verify_mode(options.verify_peer ? verify_mode::peer : verify_mode::none);
                 if (options.verify_peer) {
                     if (const auto error = foundation::io::net::implements::load_tls_trust(tls, options.ca_file)) {
@@ -154,7 +154,7 @@ namespace rainy::networking::websocket::implements {
                         tls, options.client_certificate_file, options.client_private_key_file, false)) {
                     return error;
                 }
-                return wire.handshake(tls, options.server_name.empty() ? host : options.server_name, options.verify_hostname);
+                return wire.handshake(tls, options.server_name.empty() ? host : options.server_name, options.verify_hostname, {});
             } catch (const std::system_error &) {
                 return tls_failure();
             }
@@ -162,6 +162,7 @@ namespace rainy::networking::websocket::implements {
             static_cast<void>(wire);
             static_cast<void>(options);
             static_cast<void>(host);
+            static_cast<void>(h2);
             return tls_failure();
 #endif
         }
@@ -173,6 +174,67 @@ namespace rainy::networking::websocket::implements {
                 }
             }
             return false;
+        }
+        void append_options(const client_options &options, http::header_fields &fields) {
+            if (!options.origin.empty()) {
+                fields.push_back({"Origin", options.origin});
+            }
+            if (!options.user_agent.empty()) {
+                fields.push_back({"User-Agent", options.user_agent});
+            }
+            if (!options.authorization.empty()) {
+                fields.push_back({"Authorization", options.authorization});
+            }
+            if (!options.subprotocols.empty()) {
+                core::text::string joined;
+                for (const auto &protocol: options.subprotocols) {
+                    if (!joined.empty()) {
+                        joined += ", ";
+                    }
+                    joined += protocol;
+                }
+                fields.push_back({"Sec-WebSocket-Protocol", utility::move(joined)});
+            }
+        }
+
+        bool select_protocol(const http::header_fields &headers, const subprotocols &protocols,
+                             core::text::string &selected) {
+            subprotocols requested;
+            for (const auto &[name, value]: headers) {
+                if (!equal_folded(name, "Sec-WebSocket-Protocol")) {
+                    continue;
+                }
+                if (!tokens(value, [&](core::text::string_view part) { requested.emplace_back(part); })) {
+                    return false;
+                }
+            }
+            if (!valid_protocols(requested)) {
+                return false;
+            }
+            for (const auto &protocol: protocols) {
+                if (offered(requested, protocol)) {
+                    selected = protocol;
+                    break;
+                }
+            }
+            return true;
+        }
+
+        http::request_target websocket_target(core::text::string_view url, std::error_code &error) {
+            const auto scheme = url.find("://");
+            if (scheme == core::text::string_view::npos || url.find('#') != core::text::string_view::npos ||
+                (!equal_folded(url.substr(0, scheme), "wss") && !equal_folded(url.substr(0, scheme), "ws"))) {
+                error = std::make_error_code(std::errc::invalid_argument);
+                return {};
+            }
+            core::text::string http_url = equal_folded(url.substr(0, scheme), "wss") ? "https" : "http";
+            const auto suffix = url.substr(scheme);
+            http_url.append(suffix.data(), suffix.size());
+            auto target = http::parse_url(http_url, error);
+            if (!error && (target.host().empty() || (target.port() && *target.port() == 0))) {
+                error = std::make_error_code(std::errc::invalid_argument);
+            }
+            return target;
         }
     }
 
@@ -196,7 +258,8 @@ namespace rainy::networking::websocket::implements {
         return true;
     }
 
-    std::error_code configure_server_tls(foundation::io::net::ssl::context &context, const server_tls_options &options) {
+    std::error_code configure_server_tls(foundation::io::net::ssl::context &context, const server_tls_options &options,
+                                         transport_policy transport) {
 #if RAINY_HAS_OPENSSL
         using foundation::io::net::ssl::verify_mode;
         if (options.require_client_certificate && options.ca_file.empty()) {
@@ -209,39 +272,30 @@ namespace rainy::networking::websocket::implements {
         }
         context.set_verify_mode(options.require_client_certificate ? verify_mode::peer | verify_mode::fail_if_no_peer_cert
                                                                    : verify_mode::none);
-        context.set_alpn_protos({"http/1.1"});
+        if (transport == transport_policy::automatic) {
+            context.set_alpn_protos({"h2", "http/1.1"});
+        } else {
+            context.set_alpn_protos({transport == transport_policy::http_2 ? "h2" : "http/1.1"});
+        }
         return foundation::io::net::implements::load_tls_identity(context, options.certificate_chain_file, options.private_key_file,
                                                                   true);
 #else
         static_cast<void>(context);
         static_cast<void>(options);
+        static_cast<void>(transport);
         return tls_failure();
 #endif
     }
 
     std::error_code connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
                                         core::text::string &selected, std::uint16_t &status) {
-        const auto scheme = url.find("://");
-        if (scheme == core::text::string_view::npos || url.find('#') != core::text::string_view::npos ||
-            !valid_protocols(options.subprotocols)) {
-            return std::make_error_code(std::errc::invalid_argument);
-        }
-        const bool secure = equal_folded(url.substr(0, scheme), "wss");
-        if (!secure && !equal_folded(url.substr(0, scheme), "ws")) {
-            return std::make_error_code(std::errc::invalid_argument);
-        }
-        core::text::string http_url = secure ? "https" : "http";
-        const auto suffix = url.substr(scheme);
-        http_url.append(suffix.data(), suffix.size());
         std::error_code error;
-        auto target = http::parse_url(http_url, error);
-        if (error) {
-            return error;
+        auto target = websocket_target(url, error);
+        if (error || !valid_protocols(options.subprotocols)) {
+            return error ? error : std::make_error_code(std::errc::invalid_argument);
         }
+        const bool secure = target.scheme() == "https";
         const auto port = target.port() ? *target.port() : static_cast<std::uint16_t>(secure ? 443 : 80);
-        if (port == 0 || target.host().empty()) {
-            return std::make_error_code(std::errc::invalid_argument);
-        }
         const auto host = target.host();
         target.form(http::request_target_form::origin);
         char nonce[16];
@@ -253,25 +307,7 @@ namespace rainy::networking::websocket::implements {
         request.headers({{"Upgrade", "websocket"}, {"Connection", "Upgrade"}, {"Sec-WebSocket-Key", key},
                          {"Sec-WebSocket-Version", "13"}});
         auto fields = request.headers();
-        if (!options.origin.empty()) {
-            fields.push_back({"Origin", options.origin});
-        }
-        if (!options.user_agent.empty()) {
-            fields.push_back({"User-Agent", options.user_agent});
-        }
-        if (!options.authorization.empty()) {
-            fields.push_back({"Authorization", options.authorization});
-        }
-        if (!options.subprotocols.empty()) {
-            core::text::string joined;
-            for (const auto &protocol: options.subprotocols) {
-                if (!joined.empty()) {
-                    joined += ", ";
-                }
-                joined += protocol;
-            }
-            fields.push_back({"Sec-WebSocket-Protocol", utility::move(joined)});
-        }
+        append_options(options, fields);
         request.headers(utility::move(fields));
         const auto bytes = http::http1::encode_request(request, error);
         if (error) {
@@ -281,8 +317,14 @@ namespace rainy::networking::websocket::implements {
         if ((error = wire.connect(host, port))) {
             return error;
         }
-        if (secure && (error = client_handshake(wire, options.tls, host))) {
-            return error;
+        if (secure) {
+            if ((error = client_handshake(wire, options.tls, host))) {
+                return error;
+            }
+            const auto protocol = wire.negotiated_protocol();
+            if (!protocol.empty() && protocol != "http/1.1") {
+                return std::make_error_code(std::errc::protocol_not_supported);
+            }
         }
         if ((error = write_http(wire, bytes))) {
             return error;
@@ -337,23 +379,8 @@ namespace rainy::networking::websocket::implements {
         if (key.count != 1 || !valid_key(key.text)) {
             return reject(wire, http::http_code::bad_request);
         }
-        subprotocols requested;
-        for (const auto &[name, value]: request.headers()) {
-            if (!equal_folded(name, "Sec-WebSocket-Protocol")) {
-                continue;
-            }
-            if (!tokens(value, [&](core::text::string_view part) { requested.emplace_back(part); })) {
-                return reject(wire, http::http_code::bad_request);
-            }
-        }
-        if (!valid_protocols(requested)) {
+        if (!select_protocol(request.headers(), protocols, selected)) {
             return reject(wire, http::http_code::bad_request);
-        }
-        for (const auto &protocol: protocols) {
-            if (offered(requested, protocol)) {
-                selected = protocol;
-                break;
-            }
         }
         http::response reply{http::http_code::switching_protocols};
         reply.header("Upgrade", "websocket").header("Connection", "Upgrade").header("Sec-WebSocket-Accept", accept_key(key.text));
@@ -362,4 +389,62 @@ namespace rainy::networking::websocket::implements {
         }
         return write_response(wire, reply);
     }
+    std::error_code connect_h2_tls(http::http1::connection &wire, const client_options &options,
+                                  core::text::string_view url, http::request_target &target, bool &fallback,
+                                  foundation::io::net::implements::deadline limit) {
+        std::error_code error;
+        target = websocket_target(url, error);
+        if (error || !valid_protocols(options.subprotocols)) {
+            return error ? error : std::make_error_code(std::errc::invalid_argument);
+        }
+        if (target.scheme() != "https") {
+            fallback = true;
+            return std::make_error_code(std::errc::protocol_not_supported);
+        }
+        const auto port = target.port() ? *target.port() : static_cast<std::uint16_t>(443);
+        wire.set_deadline(limit);
+        if ((error = wire.connect(target.host(), port)) || (error = client_handshake(wire, options.tls, target.host(), true))) {
+            return error;
+        }
+        if (wire.negotiated_protocol() != "h2") {
+            fallback = true;
+            return std::make_error_code(std::errc::protocol_not_supported);
+        }
+        return {};
+    }
+
+    bool build_h2_request(const client_options &options, const http::request_target &target, http::header_fields &fields) {
+        http::header_fields headers{{"sec-websocket-version", "13"}};
+        append_options(options, headers);
+        return http::http2::encode_connect_fields(target, "websocket", headers, fields);
+    }
+
+    bool validate_h2_response(const http::header_fields &fields, const subprotocols &protocols, core::text::string &selected) {
+        const auto protocol = header(fields, "sec-websocket-protocol");
+        if (header(fields, "sec-websocket-extensions").count != 0 || header(fields, "sec-websocket-accept").count != 0 ||
+            header(fields, "sec-websocket-key").count != 0 || header(fields, "upgrade").count != 0 ||
+            protocol.count > 1 || (protocol.count == 1 && !offered(protocols, protocol.text))) {
+            return false;
+        }
+        if (protocol.count == 1) {
+            selected = protocol.text;
+        }
+        return true;
+    }
+
+    bool accept_h2_upgrade(http::http2::stream_channel &channel, const subprotocols &protocols, core::text::string &selected) {
+        const auto &fields = channel.headers();
+        const auto version = header(fields, "sec-websocket-version");
+        if (version.count != 1 || version.text != "13" || header(fields, "sec-websocket-key").count != 0 ||
+            header(fields, "sec-websocket-accept").count != 0 || !select_protocol(fields, protocols, selected)) {
+            channel.reject(http::http_code::bad_request);
+            return false;
+        }
+        http::header_fields reply;
+        if (!selected.empty()) {
+            reply.push_back({"sec-websocket-protocol", selected});
+        }
+        return channel.accept(utility::move(reply));
+    }
+
 }
