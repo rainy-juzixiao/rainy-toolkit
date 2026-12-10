@@ -1,0 +1,246 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+#include <rainy/networking/websocket/implements/connection.hpp>
+#include <rainy/networking/websocket/implements/utf8.hpp>
+
+namespace rainy::networking::websocket::implements {
+    namespace {
+        using foundation::io::net::implements::after;
+
+        std::error_code not_connected() noexcept {
+            return std::make_error_code(std::errc::not_connected);
+        }
+    }
+
+    result operation_result(std::error_code error) {
+        return error ? result{error} : result{http::response{}};
+    }
+
+    session::session(bool client, std::chrono::milliseconds timeout, std::size_t limit) noexcept :
+        client_{client}, timeout_{timeout}, limit_{limit} {
+    }
+
+    void session::attach_stop(const core::concurrency::atomic<bool> &stop, const deadline &limit) noexcept {
+        stop_ = &stop;
+        shutdown_limit_ = &limit;
+        wire.set_cancel_flag(stop);
+    }
+
+    void session::mark_upgraded() {
+        pending_ = wire.input.release_buffered();
+        open_.store(true);
+    }
+
+    bool session::is_open() const noexcept {
+        return open_.load();
+    }
+
+    std::error_code session::transmit(opcode code, core::text::string_view payload, deadline limit) {
+        wire.set_deadline(limit);
+        wire.set_cancel_flag(no_cancel_);
+        return write_frame(wire, code, payload, client_);
+    }
+
+    void session::finish(bool graceful) noexcept {
+        open_.store(false);
+        foundation::concurrency::unique_lock lock(socket_mutex_);
+        if (graceful) {
+            wire.close();
+        } else {
+            wire.abort();
+        }
+    }
+
+    void session::interrupt() noexcept {
+        foundation::concurrency::unique_lock lock(socket_mutex_);
+        open_.store(false);
+        wire.interrupt();
+    }
+
+    void session::discard() noexcept {
+        foundation::concurrency::unique_lock lock(operation_mutex_);
+        finish(false);
+    }
+
+    void session::shutdown_locked(deadline limit) {
+        if (is_open()) {
+            const auto error = transmit(opcode::close, close_payload(close_code::going_away, {}), limit);
+            finish(!error);
+        }
+    }
+
+    void session::request_shutdown(deadline limit) {
+        foundation::concurrency::unique_lock lock(operation_mutex_, foundation::concurrency::try_to_lock);
+        if (lock.owns_lock()) {
+            shutdown_locked(limit);
+        }
+    }
+
+    result session::send(message_type type, core::text::string_view payload) {
+        foundation::concurrency::unique_lock lock(operation_mutex_);
+        if (!is_open()) {
+            return operation_result(not_connected());
+        }
+        if (stop_->load()) {
+            return operation_result(std::make_error_code(std::errc::operation_canceled));
+        }
+        if (type != message_type::text && type != message_type::binary) {
+            return operation_result(std::make_error_code(std::errc::invalid_argument));
+        }
+        if (payload.size() > limit_) {
+            return operation_result(std::make_error_code(std::errc::message_size));
+        }
+        if (type == message_type::text && !valid_utf8(payload)) {
+            return operation_result(std::make_error_code(std::errc::illegal_byte_sequence));
+        }
+        const auto error = transmit(type == message_type::text ? opcode::text : opcode::binary, payload, after(timeout_));
+        if (error) {
+            finish(false);
+        }
+        return operation_result(error);
+    }
+
+    result session::ping(core::text::string_view payload) {
+        foundation::concurrency::unique_lock lock(operation_mutex_);
+        if (!is_open()) {
+            return operation_result(not_connected());
+        }
+        if (stop_->load()) {
+            return operation_result(std::make_error_code(std::errc::operation_canceled));
+        }
+        if (payload.size() > 125) {
+            return operation_result(std::make_error_code(std::errc::message_size));
+        }
+        const auto error = transmit(opcode::ping, payload, after(timeout_));
+        if (error) {
+            finish(false);
+        }
+        return operation_result(error);
+    }
+
+    std::error_code session::fail(std::error_code error, deadline limit, bool awaiting_close) {
+        if (error == std::errc::operation_canceled && stop_->load() && !awaiting_close) {
+            shutdown_locked(*shutdown_limit_);
+            return error;
+        }
+        close_code code;
+        if (error == std::errc::protocol_error) {
+            code = close_code::protocol_error;
+        } else if (error == std::errc::message_size) {
+            code = close_code::message_too_big;
+        } else if (error == std::errc::illegal_byte_sequence) {
+            code = close_code::invalid_payload;
+        } else {
+            finish(false);
+            return error;
+        }
+        const bool notified = !awaiting_close && !transmit(opcode::close, close_payload(code, {}), limit);
+        finish(notified);
+        return error;
+    }
+
+    std::error_code session::handle_control(const frame &value, deadline limit, bool awaiting_close) {
+        if (value.code == opcode::pong) {
+            return {};
+        }
+        if (value.code == opcode::ping) {
+            const auto error = transmit(opcode::pong, value.payload, limit);
+            if (error) {
+                finish(false);
+            }
+            return error;
+        }
+        const core::text::string_view payload{value.payload};
+        if (payload.size() == 1 || (payload.size() >= 2 && !valid_close_code(read_close_code(payload)))) {
+            return fail(std::make_error_code(std::errc::protocol_error), limit, awaiting_close);
+        }
+        if (payload.size() >= 2 && !valid_utf8(payload.substr(2))) {
+            return fail(std::make_error_code(std::errc::illegal_byte_sequence), limit, awaiting_close);
+        }
+        const auto error = awaiting_close ? std::error_code{} : transmit(opcode::close, payload, limit);
+        finish(!error);
+        return std::make_error_code(std::errc::operation_canceled);
+    }
+
+    std::error_code session::receive_locked(message *out, deadline limit, bool awaiting_close) {
+        message current;
+        bool fragmented = false;
+        while (true) {
+            if (stop_->load() || foundation::io::net::implements::clock::now() >= limit) {
+                const auto error = stop_->load() ? std::errc::operation_canceled : std::errc::timed_out;
+                return fail(std::make_error_code(error), limit, awaiting_close);
+            }
+            wire.set_deadline(limit);
+            wire.set_cancel_flag(*stop_);
+            frame value;
+            if (const auto error = read_frame(wire, pending_, value, !client_, fragmented, limit_ - current.data.size())) {
+                return fail(error, limit, awaiting_close);
+            }
+            if (control(value.code)) {
+                if (const auto error = handle_control(value, limit, awaiting_close)) {
+                    return error;
+                }
+                continue;
+            }
+            if (!fragmented) {
+                current.type = value.code == opcode::text ? message_type::text : message_type::binary;
+                current.data = utility::move(value.payload);
+            } else {
+                current.data += value.payload;
+            }
+            fragmented = !value.final;
+            if (!fragmented) {
+                if (current.type == message_type::text && !valid_utf8(current.data)) {
+                    return fail(std::make_error_code(std::errc::illegal_byte_sequence), limit, awaiting_close);
+                }
+                if (out) {
+                    *out = utility::move(current);
+                    return {};
+                }
+                current.data.clear();
+            }
+        }
+    }
+
+    result session::receive(message &out) {
+        foundation::concurrency::unique_lock lock(operation_mutex_);
+        return operation_result(is_open() ? receive_locked(&out, after(timeout_), false) : not_connected());
+    }
+
+    result session::close(close_code code, core::text::string_view reason) {
+        foundation::concurrency::unique_lock lock(operation_mutex_);
+        if (!is_open()) {
+            return operation_result(not_connected());
+        }
+        if (!valid_close_code(static_cast<std::uint16_t>(code)) || reason.size() > 123) {
+            return operation_result(std::make_error_code(std::errc::invalid_argument));
+        }
+        if (!valid_utf8(reason)) {
+            return operation_result(std::make_error_code(std::errc::illegal_byte_sequence));
+        }
+        if (stop_->load()) {
+            shutdown_locked(*shutdown_limit_);
+            return operation_result(std::make_error_code(std::errc::operation_canceled));
+        }
+        const auto limit = after(std::chrono::seconds{1});
+        if (const auto error = transmit(opcode::close, close_payload(code, reason), limit)) {
+            finish(false);
+            return operation_result(error);
+        }
+        const auto error = receive_locked(nullptr, limit, true);
+        return operation_result(error == std::errc::operation_canceled && !stop_->load() ? std::error_code{} : error);
+    }
+}
