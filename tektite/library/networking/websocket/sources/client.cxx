@@ -22,6 +22,7 @@ namespace rainy::networking::websocket {
         }
 
         const client_options options;
+        std::uint16_t handshake_status{};
         core::memory::nebula_ptr<implements::session> connection;
     };
 
@@ -39,15 +40,21 @@ namespace rainy::networking::websocket {
             return implements::operation_result(std::make_error_code(std::errc::already_connected));
         }
         state_->connection.reset();
+        state_->handshake_status = 0;
         auto connection = core::memory::make_nebula<implements::session>(true, state_->options.idle_timeout,
                                                                         state_->options.max_message_size);
-        if (const auto error = implements::connect_and_upgrade(connection->wire, state_->options, url, connection->selected)) {
+        if (const auto error = implements::connect_and_upgrade(connection->wire, state_->options, url, connection->selected,
+                                                                state_->handshake_status)) {
             connection->discard();
             return implements::operation_result(error);
         }
         connection->mark_upgraded();
         state_->connection = utility::move(connection);
         return implements::operation_result();
+    }
+
+    std::uint16_t client::handshake_status() const noexcept {
+        return state_ ? state_->handshake_status : 0;
     }
 
     result client::send(message_type type, core::text::string_view payload) {

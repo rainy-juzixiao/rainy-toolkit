@@ -205,10 +205,13 @@ TEST_CASE("WebSocket server validates the requested upgrade", "[websocket-handsh
 TEST_CASE("WebSocket client fails a rejected, malformed, or stalled upgrade", "[websocket-handshake]") {
     rainy::core::text::string_view reply;
     bool stalled = false;
+    std::uint16_t status = 0;
     SECTION("HTTP status is not 101") {
+        status = 400;
         reply = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n";
     }
     SECTION("The accept key is invalid") {
+        status = 101;
         reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: invalid\r\n\r\n";
     }
     SECTION("The server never completes the handshake") {
@@ -233,6 +236,7 @@ TEST_CASE("WebSocket client fails a rejected, malformed, or stalled upgrade", "[
     const auto connected = agent.connect(test::url(fixture.port));
     CHECK_FALSE(connected);
     CHECK(connected.error() == (stalled ? std::errc::timed_out : std::errc::protocol_error));
+    CHECK(agent.handshake_status() == status);
     CHECK_FALSE(agent.is_open());
 }
 
@@ -385,18 +389,24 @@ TEST_CASE("WebSocket client exchanges a message over verified TLS", "[websocket-
 #endif
     auto server_config = test::local_options();
     server_config.tls = identity;
+    rainy::core::concurrency::atomic<bool> authenticated{false};
     test::running_server fixture(server_config);
-    fixture.start(test::echo);
+    fixture.start([&](std::error_code error, server::connection &connection) {
+        authenticated.store(!error && connection.header("authorization") == "Bearer test-token");
+        test::echo(error, connection);
+    });
 
     client_options options;
     options.tls.ca_file = identity.certificate_chain_file;
     options.tls.server_name = "localhost";
+    options.authorization = "Bearer test-token";
     client agent(options);
     REQUIRE(agent.connect(test::url(fixture.port, "wss")));
     REQUIRE(agent.send(message_type::text, "secure"));
     message reply;
     REQUIRE(agent.receive(reply));
     CHECK(reply.data == "secure");
+    CHECK(authenticated.load());
     REQUIRE(agent.close());
 }
 #endif

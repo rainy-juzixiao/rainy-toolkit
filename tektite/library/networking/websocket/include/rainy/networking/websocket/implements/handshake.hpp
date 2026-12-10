@@ -25,7 +25,7 @@ namespace rainy::networking::websocket::implements {
     bool valid_protocols(const subprotocols &protocols) noexcept;
     std::error_code configure_server_tls(foundation::io::net::ssl::context &context, const server_tls_options &options);
     std::error_code connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
-                                        core::text::string &selected);
+                                        core::text::string &selected, std::uint16_t &status);
     RAINY_TOOLKIT_API std::error_code accept_upgrade(http::http1::connection &wire, const subprotocols &protocols, http::request &request,
                                     core::text::string &selected);
 }

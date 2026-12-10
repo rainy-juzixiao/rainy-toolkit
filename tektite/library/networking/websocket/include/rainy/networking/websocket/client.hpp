@@ -83,6 +83,15 @@ namespace rainy::networking::websocket {
 
         /**
          * \lang english
+         * @brief Returns the last upgrade response status, or zero if none was parsed.
+         *
+         * \lang simp-chinese
+         * @brief 返回最近一次升级响应的状态码，未解析到响应时返回零。
+         */
+        RAINY_NODISCARD std::uint16_t handshake_status() const noexcept;
+
+        /**
+         * \lang english
          * @brief Sends one complete text or binary message.
          *
          * \lang simp-chinese

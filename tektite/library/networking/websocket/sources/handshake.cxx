@@ -220,7 +220,7 @@ namespace rainy::networking::websocket::implements {
     }
 
     std::error_code connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
-                                        core::text::string &selected) {
+                                        core::text::string &selected, std::uint16_t &status) {
         const auto scheme = url.find("://");
         if (scheme == core::text::string_view::npos || url.find('#') != core::text::string_view::npos ||
             !valid_protocols(options.subprotocols)) {
@@ -259,6 +259,9 @@ namespace rainy::networking::websocket::implements {
         if (!options.user_agent.empty()) {
             fields.push_back({"User-Agent", options.user_agent});
         }
+        if (!options.authorization.empty()) {
+            fields.push_back({"Authorization", options.authorization});
+        }
         if (!options.subprotocols.empty()) {
             core::text::string joined;
             for (const auto &protocol: options.subprotocols) {
@@ -292,8 +295,11 @@ namespace rainy::networking::websocket::implements {
         http::response reply;
         std::size_t length{};
         http::http1::response_framing framing{};
-        if (!http::http1::parse_response_head(head, reply, length, framing, "GET", error) ||
-            reply.status() != http::http_code::switching_protocols || reply.version() != http::http_version::http_1_1 ||
+        if (!http::http1::parse_response_head(head, reply, length, framing, "GET", error)) {
+            return std::make_error_code(std::errc::protocol_error);
+        }
+        status = static_cast<std::uint16_t>(reply.status());
+        if (reply.status() != http::http_code::switching_protocols || reply.version() != http::http_version::http_1_1 ||
             !upgrade_headers(reply.headers()) || header(reply.headers(), "Sec-WebSocket-Extensions").count != 0) {
             return std::make_error_code(std::errc::protocol_error);
         }

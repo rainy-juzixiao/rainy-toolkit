@@ -69,6 +69,14 @@ namespace rainy::networking::websocket {
          */
         std::size_t max_message_size{16u * 1024u * 1024u};
         client_tls_options tls{};
+        /**
+         * \lang english
+         * @brief Supplies the complete Authorization field value for the upgrade request.
+         *
+         * \lang simp-chinese
+         * @brief 指定升级请求的完整 Authorization 字段值。
+         */
+        core::text::string authorization;
     };
 
     /**
