@@ -481,14 +481,14 @@ namespace rainy::foundation::io::net::ip {
         return address_v6{b6};
     }
 
-    address make_address(text::string_view addr);
-    address make_address(text::string_view addr, std::error_code &) noexcept;
+    RAINY_TOOLKIT_API address make_address(text::string_view addr);
+    RAINY_TOOLKIT_API address make_address(text::string_view addr, std::error_code &) noexcept;
 
-    address_v4 make_address_v4(text::string_view sv);
-    address_v4 make_address_v4(text::string_view sv, std::error_code &) noexcept;
+    RAINY_TOOLKIT_API address_v4 make_address_v4(text::string_view sv);
+    RAINY_TOOLKIT_API address_v4 make_address_v4(text::string_view sv, std::error_code &) noexcept;
 
-    address_v6 make_address_v6(text::string_view sv);
-    address_v6 make_address_v6(text::string_view sv, std::error_code &) noexcept;
+    RAINY_TOOLKIT_API address_v6 make_address_v6(text::string_view sv);
+    RAINY_TOOLKIT_API address_v6 make_address_v6(text::string_view sv, std::error_code &) noexcept;
 
     template <class CharType, class Traits>
     std::basic_ostream<CharType, Traits> &operator<<(std::basic_ostream<CharType, Traits> &os, const address &right) {
