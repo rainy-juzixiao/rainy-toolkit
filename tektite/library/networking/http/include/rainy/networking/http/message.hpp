@@ -33,7 +33,15 @@ namespace rainy::networking::http {
     enum class http_version {
         http_1_0,
         http_1_1,
-        http_2
+        http_2,
+        /**
+         * \lang english
+         * @brief HTTP/3.
+         *
+         * \lang simp-chinese
+         * @brief HTTP/3 版本。
+         */
+        http_3
     };
 
     /**

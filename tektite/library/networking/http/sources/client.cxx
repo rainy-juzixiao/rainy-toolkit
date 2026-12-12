@@ -24,6 +24,7 @@ namespace rainy::networking::http {
         client_options options;
         request_target base;
         std::error_code base_error;
+        std::error_code backend_error;
         core::memory::nebula_ptr<implements::client_backend> backend;
     };
 
@@ -40,8 +41,7 @@ namespace rainy::networking::http {
                 state_->base_error = std::make_error_code(std::errc::invalid_argument);
             }
         }
-        std::error_code backend_error;
-        state_->backend = implements::protocols().make_client({}, {}, 0, options, backend_error);
+        state_->backend = implements::protocols().make_client({}, {}, 0, options, state_->backend_error);
         state_->options = utility::move(options);
     }
 
@@ -214,6 +214,9 @@ namespace rainy::networking::http {
 
     result client::send_impl(const request &message, body_sink *sink) {
         if (!state_ || !state_->backend) {
+            return state_ && state_->backend_error ? state_->backend_error : std::make_error_code(std::errc::protocol_not_supported);
+        }
+        if (message.version() == http_version::http_3 && state_->options.protocol != protocol_policy::http_3_only) {
             return std::make_error_code(std::errc::protocol_not_supported);
         }
         const auto limit = foundation::io::net::implements::after(state_->options.timeout);

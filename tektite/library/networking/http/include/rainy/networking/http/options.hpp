@@ -25,17 +25,25 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Selects the permitted HTTP versions.
      *
-     * @brief Automatic mode selects a supported version for each connection.
+     * @brief Automatic mode selects between HTTP/1.1 and HTTP/2.
      *
      * \lang simp-chinese
      * @brief 选择允许使用的 HTTP 版本。
      *
-     * @brief 自动模式为每条连接选择支持的版本。
+     * @brief 自动模式在 HTTP/1.1 和 HTTP/2 之间选择。
      */
     enum class protocol_policy {
         automatic,
         http_1_1_only,
-        http_2_only
+        http_2_only,
+        /**
+         * \lang english
+         * @brief Requires HTTP/3 from the optional backend.
+         *
+         * \lang simp-chinese
+         * @brief 要求使用可选后端提供的 HTTP/3。
+         */
+        http_3_only
     };
 
     /**

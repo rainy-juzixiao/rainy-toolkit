@@ -174,8 +174,8 @@ TEST_CASE("TLS server rejects incomplete identity and trust configuration at bin
     CHECK(service.local_address().port == 0);
 }
 
-TEST_CASE("TLS server rejects policies unsupported by the TCP backend", "[server-tls]") {
-    auto options = configuration(static_cast<protocol_policy>(3));
+TEST_CASE("TLS server rejects unknown protocol policies", "[server-tls]") {
+    auto options = configuration(static_cast<protocol_policy>(-1));
     server service(options);
     CHECK(service.bind({"127.0.0.1", 0}) == std::errc::protocol_not_supported);
     CHECK(service.local_address().port == 0);

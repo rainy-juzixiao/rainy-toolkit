@@ -228,6 +228,9 @@ namespace rainy::networking::http {
         implements::server_backend *backend;
         {
             foundation::concurrency::unique_lock lock(state_->mutex);
+            if (!state_->backend && !state_->error && state_->options.protocol == protocol_policy::http_3_only) {
+                state_->backend = implements::protocols().make_server(state_->options, state_->error);
+            }
             backend = state_->backend.get();
             if (!backend) {
                 return state_->error ? state_->error : std::make_error_code(std::errc::not_connected);

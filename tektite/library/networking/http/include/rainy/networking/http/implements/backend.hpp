@@ -21,6 +21,13 @@
 #include <rainy/networking/http/server.hpp>
 
 namespace rainy::networking::http::implements {
+    enum class feature_error {
+        http3_unavailable = 1
+    };
+
+    RAINY_TOOLKIT_API const std::error_category &feature_category() noexcept;
+    RAINY_TOOLKIT_API std::error_code make_error_code(feature_error value) noexcept;
+
     class proxy_routes;
 
     using deadline = std::chrono::steady_clock::time_point;
