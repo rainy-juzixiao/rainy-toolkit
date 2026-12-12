@@ -1223,9 +1223,9 @@ namespace rainy::foundation::io::net::implements {
 #else
 
 namespace rainy::foundation::io::net::implements {
-    class openssl_not_implement_error : public exceptions::logic::logic_error {
+    class openssl_not_implement_error : public core::exceptions::logic::logic_error {
     public:
-        openssl_not_implement_error(const source &location) :
+        openssl_not_implement_error(const core::diagnostics::source_location &location) :
             logic_error("You see this exception it means that you cannot use tls crypto function without build with a tls backend.\n"
                         "If you don't have OpenSSL, you can follow these instructions:\n\n"
                         "Option 1: Install OpenSSL via system package manage (Unix-Like Platform)r:\n"
@@ -1248,18 +1248,18 @@ namespace rainy::foundation::io::net::implements {
     };
 
     static void throw_openssl_not_implement_error(
-        const diagnostics::source_location &location = diagnostics::source_location::current()) {
-        throw_exception(openssl_not_implement_error{location});
+        const core::diagnostics::source_location &location = core::diagnostics::source_location::current()) {
+        core::exceptions::throw_exception(openssl_not_implement_error{location});
     }
 }
 
 namespace rainy::foundation::io::net::implements {
-    memory::nebula_ptr<ssl_context_impl_base> create_ssl_context_impl() {
+    core::memory::nebula_ptr<ssl_context_impl_base> create_ssl_context_impl() {
         throw_openssl_not_implement_error();
         return {};
     }
 
-    memory::nebula_ptr<ssl_stream_impl_base> create_ssl_stream_impl() {
+    core::memory::nebula_ptr<ssl_stream_impl_base> create_ssl_stream_impl() {
         throw_openssl_not_implement_error();
         return {};
     }
