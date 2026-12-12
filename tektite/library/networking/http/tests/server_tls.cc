@@ -41,11 +41,7 @@ namespace {
     }
 
     server_tls_options identity() {
-#if __has_include("../../../../../test_cert.pem") && __has_include("../../../../../test_key.pem")
-        return {fixture_path("../../../../../test_cert.pem"), fixture_path("../../../../../test_key.pem")};
-#else
         return {fixture_path("fixtures/localhost-cert.pem"), fixture_path("fixtures/localhost-test-key.pem")};
-#endif
     }
 
     server_options configuration(protocol_policy policy = protocol_policy::automatic) {
