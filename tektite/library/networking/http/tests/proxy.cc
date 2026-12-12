@@ -578,8 +578,22 @@ TEST_CASE("HTTP proxies carry streaming uploads and incremental responses", "[pr
             return false;
         }
         std::error_code error;
-        const auto received = wire.input.chunked_body(wire, error, upload_size);
-        return !error && received.size() == upload_size &&
+        std::size_t remaining = upload_size;
+        for (;;) {
+            const auto line = wire.input.line(wire, error);
+            std::size_t count{};
+            if (error || !http1::parse_chunk_size(line, count) || count > remaining) {
+                return false;
+            }
+            if (count == 0) {
+                break;
+            }
+            if (wire.input.body(wire, count, error).size() != count || error || !wire.input.line(wire, error).empty() || error) {
+                return false;
+            }
+            remaining -= count;
+        }
+        return remaining == 0 && wire.input.line(wire, error).empty() && !error &&
                write(wire, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n");
     });
     auto options = proxy.config();
@@ -602,6 +616,7 @@ TEST_CASE("HTTP proxies carry streaming uploads and incremental responses", "[pr
         ++chunks;
         return {};
     });
+    CAPTURE(reply.error().message());
     REQUIRE(reply);
     CHECK(received == "abcd");
     CHECK(chunks >= 2);
