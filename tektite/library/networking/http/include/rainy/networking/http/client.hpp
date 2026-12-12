@@ -15,8 +15,10 @@
  */
 #ifndef RAINY_NETWORKING_HTTP_CLIENT_HPP
 #define RAINY_NETWORKING_HTTP_CLIENT_HPP
+#include <rainy/core/container/optional.hpp>
 #include <rainy/core/memory/nebula_ptr.hpp>
 #include <rainy/networking/http/options.hpp>
+#include <rainy/networking/http/proxy.hpp>
 #include <rainy/networking/http/result.hpp>
 #include <rainy/networking/http/url.hpp>
 
@@ -83,6 +85,14 @@ namespace rainy::networking::http {
          */
         std::size_t max_response_body_size{16u * 1024u * 1024u};
         client_tls_options tls{};
+        /**
+         * \lang english
+         * @brief Configures an optional proxy for this client.
+         *
+         * \lang simp-chinese
+         * @brief 为此客户端配置可选代理。
+         */
+        core::container::optional<proxy_options> proxy{};
     };
 
     /**

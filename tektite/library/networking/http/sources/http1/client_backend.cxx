@@ -15,16 +15,22 @@
  */
 #include <rainy/networking/http/implements/http1/pool.hpp>
 #include <rainy/networking/http/implements/http1/writer.hpp>
+#include <rainy/networking/http/implements/proxy_env.hpp>
 #include <limits>
 
 namespace rainy::networking::http::http1 {
     namespace {
 
         core::memory::nebula_ptr<connection> open_connection(const origin &key, const client_tls_options &options,
-                                                             const implements::deadline limit, std::error_code &error) {
+                                                            const implements::proxy_target *proxy, bool tunnel,
+                                                            const implements::deadline limit, std::error_code &error) {
             auto stream = core::memory::make_nebula<connection>();
             stream->set_deadline(limit);
-            if ((error = stream->connect(key.host, key.port))) {
+            if (proxy) {
+                if ((error = implements::connect_proxy(*stream, *proxy, key.host, key.port, tunnel))) {
+                    return {};
+                }
+            } else if ((error = stream->connect(key.host, key.port))) {
                 if (error != std::errc::timed_out) {
                     error = std::make_error_code(std::errc::not_connected);
                 }
@@ -73,7 +79,8 @@ namespace rainy::networking::http::http1 {
 
         class client_backend final : public implements::client_backend {
         public:
-            explicit client_backend(client_options options) : options_(utility::move(options)) {
+            client_backend(client_options options, implements::proxy_routes routes) :
+                options_(utility::move(options)), proxies_(utility::move(routes)) {
             }
 
             result send(const request &message, const implements::deadline limit) override {
@@ -95,17 +102,32 @@ namespace rainy::networking::http::http1 {
                 }
                 const origin key{target.host().to_lower_copy(), target.port() ? *target.port() : static_cast<std::uint16_t>(tls ? 443 : 80), tls}; // NOLINT
                 std::error_code error;
+                const auto *proxy = proxies_.select(target.scheme(), target.host(), key.port);
+                const bool tunnel = proxy && (tls || proxy->tunnel || proxy->kind == proxy_kind::socks5);
+                const bool forward = proxy && !tunnel;
                 const bool upload = implements::body_access::upload(message);
                 core::text::string wire;
-                if (upload) {
-                    if (message.version() != http_version::http_1_1 || has_body_framing(message.headers())) {
-                        return std::make_error_code(std::errc::invalid_argument);
-                    }
+                if (upload && (message.version() != http_version::http_1_1 || has_body_framing(message.headers()))) {
+                    return std::make_error_code(std::errc::invalid_argument);
+                }
+                if (upload || forward) {
                     auto transmitted = message;
                     auto fields = message.headers();
-                    fields.push_back({"Transfer-Encoding", "chunked"});
+                    if (forward) {
+                        if (target.form() == request_target_form::asterisk) {
+                            transmitted.target(request_target{target}.path("").form(request_target_form::absolute));
+                        } else if (message.method() != "CONNECT") {
+                            transmitted.target(request_target{target}.form(request_target_form::absolute));
+                        }
+                        if (proxy->has_credentials()) {
+                            fields.push_back({"Proxy-Authorization", implements::proxy_authorization(*proxy)});
+                        }
+                    }
+                    if (upload) {
+                        fields.push_back({"Transfer-Encoding", "chunked"});
+                    }
                     transmitted.headers(utility::move(fields));
-                    wire = encode_request_head(transmitted, error);
+                    wire = upload ? encode_request_head(transmitted, error) : encode_request(transmitted, error);
                 } else {
                     wire = encode_request(message, error);
                 }
@@ -120,7 +142,7 @@ namespace rainy::networking::http::http1 {
                 auto stream = pool_.take(key);
                 const bool reused = static_cast<bool>(stream);
                 if (!stream) {
-                    stream = open_connection(key, options_.tls, limit, error);
+                    stream = open_connection(key, options_.tls, proxy, tunnel, limit, error);
                     if (!stream) {
                         return error;
                     }
@@ -133,7 +155,7 @@ namespace rainy::networking::http::http1 {
                 auto written = write_wire(*stream, wire, error);
                 if (!upload && reused && !tls && error && written == 0 && error != std::errc::timed_out) {
                     stream.reset();
-                    stream = open_connection(key, options_.tls, limit, error);
+                    stream = open_connection(key, options_.tls, proxy, tunnel, limit, error);
                     if (!stream) {
                         return error;
                     }
@@ -221,14 +243,15 @@ namespace rainy::networking::http::http1 {
 
         private:
             const client_options options_;
+            const implements::proxy_routes proxies_;
             connection_pool pool_;
             core::concurrency::atomic<http_version> version_{http_version::http_1_1};
         };
     }
 
-    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options) {
+    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options, implements::proxy_routes routes) {
         if (options.protocol == protocol_policy::automatic || options.protocol == protocol_policy::http_1_1_only) {
-            return core::memory::make_nebula<client_backend>(utility::move(options));
+            return core::memory::make_nebula<client_backend>(utility::move(options), utility::move(routes));
         }
         return {};
     }

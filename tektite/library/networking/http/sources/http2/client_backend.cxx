@@ -18,6 +18,7 @@
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/http2/connection.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
+#include <rainy/networking/http/implements/proxy_env.hpp>
 
 namespace rainy::networking::http::http2 {
     namespace {
@@ -65,8 +66,9 @@ namespace rainy::networking::http::http2 {
 
         class client_backend final : public implements::client_backend {
         public:
-            explicit client_backend(client_options options) :
-                options_(utility::move(options)), http1_(http1::make_client_backend(http1_options(options_))) {
+            client_backend(client_options options, implements::proxy_routes routes) :
+                options_(utility::move(options)), proxies_(utility::move(routes)),
+                http1_(http1::make_client_backend(http1_options(options_), proxies_)) {
             }
 
             result send(const request &message, const implements::deadline limit) override {
@@ -152,9 +154,16 @@ namespace rainy::networking::http::http2 {
 
             core::memory::shared_ptr<connection_driver> dial(const endpoint &origin, const request_target &target, const bool forced,
                                                              const implements::deadline limit, bool &fallback, std::error_code &error) {
+                const auto *proxy = proxies_.select(origin.scheme, origin.host, origin.port);
+                if (proxy && origin.scheme != "https") {
+                    error = std::make_error_code(std::errc::protocol_not_supported);
+                    return {};
+                }
                 auto wire = core::memory::make_nebula<http1::connection>();
                 wire->set_deadline(limit);
-                if ((error = wire->connect(origin.host, origin.port))) {
+                error = proxy ? implements::connect_proxy(*wire, *proxy, origin.host, origin.port, true)
+                              : wire->connect(origin.host, origin.port);
+                if (error) {
                     return {};
                 }
                 if (origin.scheme == "https") {
@@ -241,6 +250,7 @@ namespace rainy::networking::http::http2 {
             }
 
             const client_options options_;
+            const implements::proxy_routes proxies_;
             core::memory::nebula_ptr<implements::client_backend> http1_;
             foundation::concurrency::mutex mutex_;
             core::collections::vector<core::memory::shared_ptr<endpoint>> endpoints_;
@@ -248,7 +258,7 @@ namespace rainy::networking::http::http2 {
         };
     }
 
-    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options) {
-        return core::memory::make_nebula<client_backend>(utility::move(options));
+    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options, implements::proxy_routes routes) {
+        return core::memory::make_nebula<client_backend>(utility::move(options), utility::move(routes));
     }
 }

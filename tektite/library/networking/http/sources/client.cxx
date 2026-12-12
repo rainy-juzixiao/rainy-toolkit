@@ -13,9 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/mechanism/pattern_matching.hpp>
 #include <rainy/networking/http/client.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http {
     struct client::state {
@@ -220,6 +222,18 @@ namespace rainy::networking::http {
         }
 
         request outgoing = message;
+        const auto proxy_authorization = [](const header_field &field) {
+            return implements::ascii_iequals(field.name, "Proxy-Authorization");
+        };
+        if (core::algorithm::any_of(message.headers().begin(), message.headers().end(), proxy_authorization)) {
+            header_fields origin_headers;
+            for (const auto &field: message.headers()) {
+                if (!proxy_authorization(field)) {
+                    origin_headers.push_back(field);
+                }
+            }
+            outgoing.headers(utility::move(origin_headers));
+        }
         auto target = message.target();
         std::error_code error;
         if (target.host().empty()) {
@@ -302,7 +316,7 @@ namespace rainy::networking::http {
             header_fields headers;
             for (const auto &field: outgoing.headers()) {
                 const auto name = field.name.to_lower_copy();
-                if (name == "host" || (!same && (name == "authorization" || name == "proxy-authorization" || name == "cookie")) ||
+                if (name == "host" || (!same && (name == "authorization" || name == "cookie")) ||
                     (use_get &&
                      (name == "content-length" || name == "content-type" || name == "transfer-encoding" || name == "expect"))) {
                     continue;

@@ -52,7 +52,7 @@ namespace rainy::networking::http::http2 {
         core::memory::nebula_ptr<state> state_;
     };
 
-    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options);
+    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options, implements::proxy_routes routes);
     core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error);
 }
 #endif

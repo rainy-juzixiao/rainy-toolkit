@@ -21,6 +21,8 @@
 #include <rainy/networking/http/server.hpp>
 
 namespace rainy::networking::http::implements {
+    class proxy_routes;
+
     using deadline = std::chrono::steady_clock::time_point;
     using request_dispatch = functional::move_only_delegate<response(request &)>;
 

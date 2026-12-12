@@ -66,7 +66,7 @@ namespace rainy::networking::http::http1 {
     std::error_code configure_tls(foundation::io::net::ssl::context &context, const client_tls_options &options);
     std::error_code configure_tls(foundation::io::net::ssl::context &context, const server_tls_options &options);
 
-    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options);
+    core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options, implements::proxy_routes routes);
     void seed_client_connection(implements::client_backend &backend, const request_target &target,
                                 core::memory::nebula_ptr<connection> stream);
     using multiplexed_dispatch = bool (*)(foundation::io::net::implements::deadline_stream &wire,
