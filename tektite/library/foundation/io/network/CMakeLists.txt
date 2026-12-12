@@ -21,7 +21,6 @@ if (WIN32)
     )
 endif ()
 
-find_package(OpenSSL QUIET)
 if (OpenSSL_FOUND)
     target_link_libraries(rainy-toolkit-foundation-io-network PRIVATE OpenSSL::SSL OpenSSL::Crypto)
     target_compile_definitions(rainy-toolkit-foundation-io-network PUBLIC RAINY_HAS_OPENSSL=1)
