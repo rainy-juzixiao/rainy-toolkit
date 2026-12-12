@@ -393,13 +393,8 @@ TEST_CASE("WebSocket client exchanges a message over verified TLS", "[websocket-
     const auto directory = source.substr(0, source.find_last_of("/\\") + 1);
     rainy::core::text::string root(directory);
     server_tls_options identity;
-#if __has_include("../../../../../test_cert.pem") && __has_include("../../../../../test_key.pem")
-    identity.certificate_chain_file = root + "../../../../../test_cert.pem";
-    identity.private_key_file = root + "../../../../../test_key.pem";
-#else
     identity.certificate_chain_file = root + "../../http/tests/fixtures/localhost-cert.pem";
     identity.private_key_file = root + "../../http/tests/fixtures/localhost-test-key.pem";
-#endif
     auto server_config = test::local_options();
     auto expected = transport_policy::http_2;
     SECTION("TLS automatic mode negotiates HTTP/2") {}
@@ -420,7 +415,9 @@ TEST_CASE("WebSocket client exchanges a message over verified TLS", "[websocket-
     options.tls.server_name = "localhost";
     options.authorization = "Bearer test-token";
     client agent(options);
-    REQUIRE(agent.connect(test::url(fixture.port, "wss")));
+    const auto connected = agent.connect(test::url(fixture.port, "wss"));
+    CAPTURE(connected.error().message());
+    REQUIRE(connected);
     CHECK(agent.negotiated_transport() == expected);
     REQUIRE(agent.send(message_type::text, "secure"));
     message reply;
