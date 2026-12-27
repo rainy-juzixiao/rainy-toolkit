@@ -193,7 +193,8 @@ TEST_CASE("protobuf unknown - nested message also captures unknown", "[willow][p
     byte_buffer raw;
     raw.push_back(0x0A);
     raw.push_back(0x07);
-    raw.insert(raw.end(), "testing", "testing" + 7);
+    constexpr char name[] = "testing";
+    raw.insert(raw.end(), name, name + sizeof(name) - 1);
     raw.push_back(0x22);
     raw.push_back(static_cast<std::uint8_t>(phone_bytes.size()));
     raw.insert(raw.end(), phone_bytes.begin(), phone_bytes.end());

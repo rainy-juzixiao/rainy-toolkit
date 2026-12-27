@@ -273,15 +273,17 @@ namespace rainy::foundation::container::implements {
         }
 
         void move_from_other(any_iterator_impl &&right) {
-            if (this == utility::addressof(right) || right.proxy == nullptr) {
+            if (this == utility::addressof(right)) {
                 return;
             }
             destroy_proxy();
+            if (right.proxy == nullptr) {
+                return;
+            }
             if (right.is_local_) {
                 proxy = right.proxy->construct_from_this(buffer);
                 is_local_ = true;
-                right.proxy = nullptr;
-                right.is_local_ = false;
+                right.destroy_proxy();
             } else {
                 proxy = utility::exchange(right.proxy, nullptr);
                 is_local_ = false;

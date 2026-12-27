@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added rainy-toolkit-foundation-coroutine with asynchronous promises, combinators, eager tasks, and optional io_context and monad_future integration.
+
 ## [1.2.0](https://github.com/rainy-juzixiao/rainy-toolkit/compare/v1.1.1...v1.2.0) (2026-07-30)
 
 

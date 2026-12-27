@@ -72,6 +72,9 @@ namespace rainy::core::layer {
             case ERROR_PATH_NOT_FOUND:
                 errno = ENOENT;
                 break;
+            case ERROR_PRIVILEGE_NOT_HELD:
+                errno = EPERM;
+                break;
             case ERROR_ACCESS_DENIED:
                 errno = EACCES;
                 break;
@@ -984,6 +987,21 @@ namespace rainy::core::layer {
         }
     }
 
+    static void create_windows_symlink(native_czstring to, native_czstring link, DWORD flags) {
+        if (CreateSymbolicLinkW(link, to, flags | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+            return;
+        }
+        auto error = GetLastError();
+        if (error == ERROR_INVALID_PARAMETER) {
+            // Windows versions before 10 1703 do not recognize the flag.
+            if (CreateSymbolicLinkW(link, to, flags)) {
+                return;
+            }
+            error = GetLastError();
+        }
+        set_errno_from_win32(error);
+    }
+
     void create_symlink_native(native_czstring to, native_czstring new_symlink) {
         DWORD flags = 0;
         WIN32_FILE_ATTRIBUTE_DATA attrs{};
@@ -991,15 +1009,11 @@ namespace rainy::core::layer {
             flags = SYMBOLIC_LINK_FLAG_DIRECTORY;
         }
 
-        if (!CreateSymbolicLinkW(new_symlink, to, flags)) {
-            set_errno_from_win32(GetLastError());
-        }
+        create_windows_symlink(to, new_symlink, flags);
     }
 
     void create_directory_symlink_native(native_czstring to, native_czstring new_symlink) {
-        if (!CreateSymbolicLinkW(new_symlink, to, SYMBOLIC_LINK_FLAG_DIRECTORY)) {
-            set_errno_from_win32(GetLastError());
-        }
+        create_windows_symlink(to, new_symlink, SYMBOLIC_LINK_FLAG_DIRECTORY);
     }
 
     void copy_symlink_native(native_czstring existing_symlink, native_czstring new_symlink) {

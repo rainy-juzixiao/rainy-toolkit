@@ -159,6 +159,19 @@ namespace rainy::networking::websocket::implements {
             return error;
         }
         const bool notified = !awaiting_close && !transmit(opcode::close, close_payload(code, {}), limit);
+        if (notified && channel_ == &h1_ && (error == std::errc::message_size || error == std::errc::protocol_error)) {
+            // A rejected frame may still have unread bytes. Closing TCP with those bytes
+            // queued can reset the connection before the peer receives our Close frame.
+            // Bound both time and bytes independently of the untrusted frame length.
+            channel_->set_deadline((core::algorithm::min)(limit, after(std::chrono::milliseconds{50})));
+            char discard[4096];
+            std::error_code ignored;
+            for (unsigned i = 0; i < 16; ++i) {
+                if (channel_->read_some({discard, sizeof(discard)}, ignored) == 0 || ignored) {
+                    break;
+                }
+            }
+        }
         if (error == std::errc::protocol_error && channel_ != &h1_) {
             open_.store(false);
             foundation::concurrency::unique_lock lock(socket_mutex_);

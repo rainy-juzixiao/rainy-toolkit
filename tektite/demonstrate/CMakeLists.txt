@@ -1,7 +1,10 @@
 add_executable(rainy-toolkit-demo-tekkitte "main.cpp")
 
 set_target_properties(rainy-toolkit-demo-tekkitte PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-target_link_libraries(rainy-toolkit-demo-tekkitte PRIVATE rainy-toolkit-core)
+target_link_libraries(rainy-toolkit-demo-tekkitte PRIVATE
+        rainy-toolkit-core
+        rainy-toolkit-networking-http
+)
 
 if (RAINY_USE_CROSSCOMPILE)
     set_target_properties(rainy-toolkit-demo-tekkitte PROPERTIES LINK_FLAGS "-static")
@@ -24,3 +27,13 @@ if (RAINY_TOOLKIT_HAVE_CXX26_STATIC_REFLECTION)
 endif ()
 
 #set_target_properties(rttr_core PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+add_executable(rainy-coroutine-demo coroutine_demo.cpp)
+target_link_libraries(rainy-coroutine-demo PRIVATE rainy-toolkit-foundation-coroutine)
+set_target_properties(rainy-coroutine-demo PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+if (RAINY_ENABLE_TESTING)
+    add_executable(rainy-echo-test echo_test.cc)
+    target_link_libraries(rainy-echo-test PRIVATE Catch2::Catch2WithMain rainy-toolkit-networking-http)
+    set_target_properties(rainy-echo-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    catch_discover_tests(rainy-echo-test)
+endif ()

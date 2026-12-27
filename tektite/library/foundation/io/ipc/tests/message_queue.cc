@@ -18,7 +18,11 @@ namespace {
         return ctx;
     }
 
+#if RAINY_USING_WINDOWS
+    constexpr std::string_view QUEUE_NAME = "Local\\rainy_test_mq";
+#else
     constexpr std::string_view QUEUE_NAME = "/rainy_test_mq";
+#endif
     constexpr std::string_view PAYLOAD = "message_queue_test";
     constexpr std::size_t BUF_SIZE = 4096;
 

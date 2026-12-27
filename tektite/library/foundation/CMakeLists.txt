@@ -9,3 +9,5 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/poly)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/text)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/willow)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/io)
+
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/coroutine)

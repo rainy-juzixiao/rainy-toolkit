@@ -64,7 +64,7 @@ namespace rainy::core::text {
      * @param fmt 格式字符串
      * @param args 预先构造的格式化参数
      */
-    void vprint_unicode(const string_view fmt, const format_args args);
+    RAINY_TOOLKIT_API void vprint_unicode(const string_view fmt, const format_args args);
     /**
      * \lang english
      * @brief Formats a format string with arguments and writes the result to the given stream.
@@ -80,7 +80,7 @@ namespace rainy::core::text {
      * @param fmt 格式字符串
      * @param args 预先构造的格式化参数
      */
-    void vprint_unicode(FILE *stream, const string_view fmt, const format_args args);
+    RAINY_TOOLKIT_API void vprint_unicode(FILE *stream, const string_view fmt, const format_args args);
     /**
      * \lang english
      * @brief Thread-safe variant that locks the stream while writing the formatted output.
@@ -96,7 +96,7 @@ namespace rainy::core::text {
      * @param fmt 格式字符串
      * @param args 预先构造的格式化参数
      */
-    void vprint_unicode_locking(FILE *stream, const string_view fmt, const format_args args);
+    RAINY_TOOLKIT_API void vprint_unicode_locking(FILE *stream, const string_view fmt, const format_args args);
     /**
      * \lang english
      * @brief Formats without Unicode-aware handling and writes the result to stdout.
@@ -110,7 +110,7 @@ namespace rainy::core::text {
      * @param fmt 格式字符串
      * @param args 预先构造的格式化参数
      */
-    void vprint_nonunicode(const string_view fmt, const format_args args);
+    RAINY_TOOLKIT_API void vprint_nonunicode(const string_view fmt, const format_args args);
     /**
      * \lang english
      * @brief Formats without Unicode-aware handling and writes the result to the given stream.
@@ -126,7 +126,7 @@ namespace rainy::core::text {
      * @param fmt 格式字符串
      * @param args 预先构造的格式化参数
      */
-    void vprint_nonunicode(FILE *stream, const string_view fmt, const format_args args);
+    RAINY_TOOLKIT_API void vprint_nonunicode(FILE *stream, const string_view fmt, const format_args args);
     /**
      * \lang english
      * @brief Thread-safe variant of vprint_nonunicode that locks the stream while writing.
@@ -142,7 +142,7 @@ namespace rainy::core::text {
      * @param fmt 格式字符串
      * @param args 预先构造的格式化参数
      */
-    void vprint_nonunicode_locking(FILE *stream, const string_view fmt, const format_args args);
+    RAINY_TOOLKIT_API void vprint_nonunicode_locking(FILE *stream, const string_view fmt, const format_args args);
     /**
      * \lang english
      * @brief Writes a newline to stdout.
@@ -150,7 +150,7 @@ namespace rainy::core::text {
      * \lang simp-chinese
      * @brief 向 stdout 写入一个换行符。
      */
-    void println();
+    RAINY_TOOLKIT_API void println();
     /**
      * \lang english
      * @brief Writes a newline to the given stream.
@@ -162,7 +162,7 @@ namespace rainy::core::text {
      *
      * @param stream 输出流
      */
-    void println(FILE *stream);
+    RAINY_TOOLKIT_API void println(FILE *stream);
 
     /**
      * \lang english

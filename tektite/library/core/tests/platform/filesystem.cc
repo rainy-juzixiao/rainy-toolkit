@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <catch2/catch_all.hpp>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -661,9 +662,61 @@ TEST_CASE("file::resize_file_native", "[filesystem][file]") {
     }
 }
 
+#if RAINY_USING_WINDOWS
+// Probe the same volume, target and link path independently of the library.
+static bool can_create_symlink(const TempDir &d, bool directory) {
+    const DWORD flags = directory ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0;
+    const auto target = directory ? d.sub : d.file_a;
+    auto created = CreateSymbolicLinkW(d.link_ab, target, flags | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE);
+    if (!created && GetLastError() == ERROR_INVALID_PARAMETER) {
+        created = CreateSymbolicLinkW(d.link_ab, target, flags);
+    }
+    if (!created) {
+        const auto error = GetLastError();
+        REQUIRE(error == ERROR_PRIVILEGE_NOT_HELD);
+        return false;
+    }
+    REQUIRE((directory ? RemoveDirectoryW(d.link_ab) : DeleteFileW(d.link_ab)) != 0);
+    return true;
+}
+
+TEST_CASE("symlink::Windows creation matches native privileges", "[filesystem][symlink]") {
+    TempDir d;
+    for (bool directory : {false, true}) {
+        CAPTURE(directory);
+        const bool permitted = can_create_symlink(d, directory);
+        errno = 0;
+        if (directory) {
+            layer::create_directory_symlink_native(d.sub, d.link_ab);
+        } else {
+            layer::create_symlink_native(d.file_a, d.link_ab);
+        }
+        const int error = errno;
+        if (!permitted) {
+            REQUIRE(error == EPERM);
+            REQUIRE(GetFileAttributesW(d.link_ab) == INVALID_FILE_ATTRIBUTES);
+        } else {
+            REQUIRE(layer::is_symlink_native(d.link_ab));
+            REQUIRE((directory ? RemoveDirectoryW(d.link_ab) : DeleteFileW(d.link_ab)) != 0);
+        }
+    }
+}
+#endif
+
+TEST_CASE("symlink::read_symlink on non-symlink", "[filesystem][symlink]") {
+    TempDir d;
+    native_char buf[PATH_MAX];
+    REQUIRE(layer::read_symlink_native(d.file_a, buf, PATH_MAX) < 0);
+}
+
 TEST_CASE("symlink::create_symlink_native / read_symlink_native / copy_symlink", "[filesystem][symlink]") {
     TempDir d;
 
+#if RAINY_USING_WINDOWS
+    if (!can_create_symlink(d, false)) {
+        SKIP("CreateSymbolicLinkW returned ERROR_PRIVILEGE_NOT_HELD (1314) for a file");
+    }
+#endif
     SECTION("create_symlink then read back") {
         layer::create_symlink_native(d.file_a, d.link_ab);
         REQUIRE(layer::is_symlink_native(d.link_ab));
@@ -690,16 +743,17 @@ TEST_CASE("symlink::create_symlink_native / read_symlink_native / copy_symlink",
         target[len] = '\0';
         REQUIRE(native_strcmp(target, d.file_a) == 0);
     }
+}
 
-    SECTION("create_directory_symlink") {
-        layer::create_directory_symlink_native(d.sub, d.link_ab);
-        REQUIRE(layer::is_symlink_native(d.link_ab));
+TEST_CASE("symlink::create_directory_symlink_native", "[filesystem][symlink]") {
+    TempDir d;
+#if RAINY_USING_WINDOWS
+    if (!can_create_symlink(d, true)) {
+        SKIP("CreateSymbolicLinkW returned ERROR_PRIVILEGE_NOT_HELD (1314) for a directory");
     }
-
-    SECTION("read_symlink on non-symlink") {
-        native_char buf[PATH_MAX];
-        REQUIRE(layer::read_symlink_native(d.file_a, buf, PATH_MAX) < 0);
-    }
+#endif
+    layer::create_directory_symlink_native(d.sub, d.link_ab);
+    REQUIRE(layer::is_symlink_native(d.link_ab));
 }
 
 TEST_CASE("hardlink::create_hard_link_native", "[filesystem][hardlink]") {

@@ -57,30 +57,15 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
         return wname;
     }
 
-    static rainy::core::text::wstring mapping_name(const char *name) {
-        auto n = safe_name(name);
-        n.insert(0, L"Global\\rainy_mq_shm_");
-        return n;
+    // Existing queues are global. A Local\ prefix confines all four objects to the current session.
+    static core::text::wstring object_name(const char *name, const wchar_t *kind) {
+        constexpr core::text::string_view local_prefix{"Local\\"};
+        const bool local = core::text::string_view{name}.starts_with(local_prefix);
+        core::text::wstring result{local ? L"Local\\rainy_mq_" : L"Global\\rainy_mq_"};
+        result += kind;
+        result += safe_name(local ? name + local_prefix.size() : name);
+        return result;
     }
-
-    static rainy::core::text::wstring mutex_name(const char *name) {
-        auto n = safe_name(name);
-        n.insert(0, L"Global\\rainy_mq_mtx_");
-        return n;
-    }
-
-    static rainy::core::text::wstring data_event_name(const char *name) {
-        auto n = safe_name(name);
-        n.insert(0, L"Global\\rainy_mq_data_");
-        return n;
-    }
-
-    static rainy::core::text::wstring space_event_name(const char *name) {
-        auto n = safe_name(name);
-        n.insert(0, L"Global\\rainy_mq_space_");
-        return n;
-    }
-
     struct mq_shared_header {
         std::uint32_t magic;
         std::uint32_t max_messages;
@@ -453,7 +438,7 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
                                       std::error_code &ec) {
         std::size_t shm_size = shared_mem_size(attr.max_messages, attr.max_message_size);
 
-        auto shm_name = mapping_name(name);
+        auto shm_name = object_name(name, L"shm_");
         mapping = ::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
                                        static_cast<DWORD>(shm_size >> 32), static_cast<DWORD>(shm_size),
                                        shm_name.c_str());
@@ -468,7 +453,7 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
             return false;
         }
 
-        auto mtx_name = mutex_name(name);
+        auto mtx_name = object_name(name, L"mtx_");
         mtx = ::CreateMutexW(nullptr, FALSE, mtx_name.c_str());
         if (!mtx) {
             ec = win_error();
@@ -476,7 +461,7 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
             return false;
         }
 
-        auto data_name = data_event_name(name);
+        auto data_name = object_name(name, L"data_");
         data_evt = ::CreateEventW(nullptr, FALSE, FALSE, data_name.c_str());
         if (!data_evt) {
             ec = win_error();
@@ -485,7 +470,7 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
             return false;
         }
 
-        auto space_name = space_event_name(name);
+        auto space_name = object_name(name, L"space_");
         space_evt = ::CreateEventW(nullptr, FALSE, FALSE, space_name.c_str());
         if (!space_evt) {
             ec = win_error();
@@ -519,14 +504,14 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
 
     static bool open_kernel_objects(const char *name, HANDLE &mapping, HANDLE &mtx, HANDLE &data_evt, HANDLE &space_evt,
                                     std::error_code &ec) {
-        auto shm_name = mapping_name(name);
+        auto shm_name = object_name(name, L"shm_");
         mapping = ::OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, shm_name.c_str());
         if (!mapping) {
             ec = win_error();
             return false;
         }
 
-        auto mtx_name = mutex_name(name);
+        auto mtx_name = object_name(name, L"mtx_");
         mtx = ::OpenMutexW(SYNCHRONIZE, FALSE, mtx_name.c_str());
         if (!mtx) {
             ec = win_error();
@@ -534,7 +519,7 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
             return false;
         }
 
-        auto data_name = data_event_name(name);
+        auto data_name = object_name(name, L"data_");
         data_evt = ::OpenEventW(EVENT_MODIFY_STATE | SYNCHRONIZE, FALSE, data_name.c_str());
         if (!data_evt) {
             ec = win_error();
@@ -543,7 +528,7 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
             return false;
         }
 
-        auto space_name = space_event_name(name);
+        auto space_name = object_name(name, L"space_");
         space_evt = ::OpenEventW(EVENT_MODIFY_STATE | SYNCHRONIZE, FALSE, space_name.c_str());
         if (!space_evt) {
             ec = win_error();
