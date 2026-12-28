@@ -71,7 +71,7 @@ namespace rainy::functional {
 #if !RAINY_HAS_MUZIYAN_REACH_FOR_THE_MOON
 
 namespace rainy::functional::implements {
-    static constexpr std::size_t soo_threshold = core::fn_obj_soo_buffer_size + 8;
+    static constexpr std::size_t soo_threshold = core::fn_obj_soo_buffer_size;
 
     template <typename Rx, typename Class, typename... Args>
     struct invoker_accessor {
@@ -85,12 +85,17 @@ namespace rainy::functional::implements {
         RAINY_NODISCARD virtual method_flags type() const noexcept = 0;
     };
 
+    // Inline storage is only used when the invoker fits (including alignment) and can be
+    // relocated without throwing; move/swap paths are noexcept and otherwise transfer
+    // ownership of a heap-allocated invoker.
     template <typename Impl>
-    RAINY_CONSTEXPR_BOOL fits_soo = sizeof(Impl) < soo_threshold;
+    RAINY_CONSTEXPR_BOOL fits_soo = sizeof(Impl) <= soo_threshold && alignof(Impl) <= alignof(std::max_align_t) &&
+                                    type_traits::properties::is_nothrow_move_constructible_v<typename Impl::callable_type>;
 
     template <typename Fx, typename Rx, typename Class, typename... Args>
     struct invoker_accessor_impl : invoker_accessor<Rx, Class, Args...> {
         using fx_traits = type_traits::primary_types::function_traits<Fx>;
+        using callable_type = Fx;
         using instance_t = Class;
         using base = invoker_accessor<Rx, Class, Args...>;
 
@@ -144,7 +149,8 @@ namespace rainy::functional::implements {
             if constexpr (fits_soo<invoker_accessor_impl>) {
                 return utility::construct_at(reinterpret_cast<invoker_accessor_impl *>(soo_buffer), utility::move(fn));
             } else {
-                return ::new (std::nothrow) invoker_accessor_impl(utility::move(fn));
+                // Keep the heap allocation and let the destination take ownership of it.
+                return this;
             }
         }
 
@@ -221,6 +227,8 @@ namespace rainy::functional::implements {
         friend class functional::move_only_delegate;
 
         delegate_impl() noexcept = default;
+        delegate_impl(const delegate_impl &) = delete;
+        delegate_impl &operator=(const delegate_impl &) = delete;
 
         ~delegate_impl() {
             reset();
@@ -287,8 +295,10 @@ namespace rainy::functional::implements {
 
         void reset() noexcept {
             if (!empty()) {
-                invoker_accessor()->destruct(is_local());
+                auto *old = invoker_accessor_;
+                const bool local = is_local();
                 invoker_accessor_ = nullptr;
+                old->destruct(local);
             }
         }
 
@@ -305,7 +315,13 @@ namespace rainy::functional::implements {
 
         template <typename UFx, enable_if_callable_t<UFx, delegate<Fx>> = 0>
         void rebind(UFx &&func) {
-            reset();
+            // The argument may refer to the currently stored callable.
+            if (!empty()) {
+                delegate_impl replacement;
+                replacement.rebind(utility::forward<UFx>(func));
+                move_from_other(utility::move(replacement));
+                return;
+            }
             using implemented_type = typename get_ia_implement_type<UFx, Rx, class_t, Args...>::type;
             if constexpr (implements::fits_soo<implemented_type>) {
                 invoker_accessor_ =
@@ -316,12 +332,10 @@ namespace rainy::functional::implements {
         }
 
         void rebind(delegate_impl &&right) noexcept {
-            reset();
             move_from_other(utility::move(right));
         }
 
         void rebind(const delegate_impl &right) {
-            reset();
             copy_from_other(right);
         }
 
@@ -332,8 +346,11 @@ namespace rainy::functional::implements {
             reset();
             if (!right.empty()) {
                 invoker_accessor_ = right.invoker_accessor()->move(invoker_storage);
-                right.invoker_accessor()->destruct(right.is_local());
-                right.invoker_accessor_ = nullptr;
+                if (right.is_local()) {
+                    right.reset();
+                } else {
+                    right.invoker_accessor_ = nullptr;
+                }
             }
         }
 
@@ -360,7 +377,7 @@ namespace rainy::functional::implements {
         }
 
         RAINY_NODISCARD const core::typeinfo &target_type() const noexcept {
-            return invoker_accessor()->target_type();
+            return empty() ? rainy_typeid(void) : invoker_accessor()->target_type();
         }
 
        RAINY_NODISCARD  method_flags type() const noexcept {
@@ -498,7 +515,7 @@ namespace rainy::functional {
         }
 
         delegate &operator=(delegate &&right) noexcept {
-            this->rebind(utility::move(right));
+            this->move_from_other(utility::move(right));
             return *this;
         }
 
@@ -532,7 +549,7 @@ namespace rainy::functional {
         }
 
         move_only_delegate &operator=(move_only_delegate &&right) noexcept {
-            this->rebind(utility::move(right));
+            this->move_from_other(utility::move(right));
             return *this;
         }
 
@@ -576,7 +593,7 @@ namespace rainy::functional::implements {
      *  大小低于该阈值的实现被内联存储在 delegate 的内部缓冲区中；更大的实现
      *  则在堆上分配。
      */
-    static constexpr std::size_t soo_threshold = core::fn_obj_soo_buffer_size + 8;
+    static constexpr std::size_t soo_threshold = core::fn_obj_soo_buffer_size;
 
     /**
      * \lang english
@@ -625,7 +642,8 @@ namespace rainy::functional::implements {
      * @tparam Impl 实现类型。
      */
     template <typename Impl>
-    RAINY_CONSTEXPR_BOOL fits_soo = sizeof(Impl) < soo_threshold;
+    RAINY_CONSTEXPR_BOOL fits_soo = sizeof(Impl) <= soo_threshold && alignof(Impl) <= alignof(std::max_align_t) &&
+                                    type_traits::properties::is_nothrow_move_constructible_v<typename Impl::callable_type>;
 
     template <typename Fx, typename Rx, typename Class, typename... Args>
     struct invoker_accessor_impl;
@@ -731,6 +749,8 @@ namespace rainy::functional::implements {
          * @brief 构造一个空的 delegate 实现。
          */
         delegate_impl() noexcept = default;
+        delegate_impl(const delegate_impl &) = delete;
+        delegate_impl &operator=(const delegate_impl &) = delete;
 
         /**
          * \lang english
@@ -906,8 +926,10 @@ namespace rainy::functional::implements {
          */
         void reset() noexcept {
             if (!empty()) {
-                invoker_accessor()->destruct(is_local());
+                auto *old = invoker_accessor_;
+                const bool local = is_local();
                 invoker_accessor_ = nullptr;
+                old->destruct(local);
             }
         }
 
@@ -948,7 +970,13 @@ namespace rainy::functional::implements {
          */
         template <typename UFx, enable_if_callable_t<UFx, delegate<Fx>> = 0>
         void rebind(UFx &&func) {
-            reset();
+            // The argument may refer to the currently stored callable.
+            if (!empty()) {
+                delegate_impl replacement;
+                replacement.rebind(utility::forward<UFx>(func));
+                move_from_other(utility::move(replacement));
+                return;
+            }
             using implemented_type = typename get_ia_implement_type<UFx, Rx, class_t, Args...>::type;
             if constexpr (implements::fits_soo<implemented_type>) {
                 invoker_accessor_ =
@@ -970,7 +998,6 @@ namespace rainy::functional::implements {
          * @param right 要移动的来源实现。
          */
         void rebind(delegate_impl &&right) noexcept {
-            reset();
             move_from_other(utility::move(right));
         }
 
@@ -986,7 +1013,6 @@ namespace rainy::functional::implements {
          * @param right 要拷贝的来源实现。
          */
         void rebind(const delegate_impl &right) {
-            reset();
             copy_from_other(right);
         }
 
@@ -1008,8 +1034,11 @@ namespace rainy::functional::implements {
             reset();
             if (!right.empty()) {
                 invoker_accessor_ = right.invoker_accessor()->move(invoker_storage);
-                right.invoker_accessor()->destruct(right.is_local());
-                right.invoker_accessor_ = nullptr;
+                if (right.is_local()) {
+                    right.reset();
+                } else {
+                    right.invoker_accessor_ = nullptr;
+                }
             }
         }
 
@@ -1091,7 +1120,7 @@ namespace rainy::functional::implements {
          * @return 所存储可调用对象的类型信息。
          */
         RAINY_NODISCARD const core::typeinfo &target_type() const noexcept {
-            return invoker_accessor()->target_type();
+            return empty() ? rainy_typeid(void) : invoker_accessor()->target_type();
         }
 
         /**

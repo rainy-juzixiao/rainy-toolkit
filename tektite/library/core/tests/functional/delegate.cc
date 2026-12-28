@@ -379,3 +379,167 @@ TEST_CASE("move_only_delegate assignment from nullptr", "[move_only_delegate]") 
     d = nullptr;
     REQUIRE(d.empty());
 }
+
+namespace {
+    struct large_target {
+        int value;
+        char padding[128]{};
+
+        int operator()() const {
+            return value;
+        }
+    };
+
+    struct throwing_move_target {
+        throwing_move_target() = default;
+        throwing_move_target(const throwing_move_target &) = default;
+        throwing_move_target(throwing_move_target &&) noexcept(false) {}
+
+        int operator()() const {
+            return 17;
+        }
+    };
+}
+
+TEST_CASE("delegate transfers heap ownership across moves and swaps", "[delegate]") {
+    delegate<int()> source = large_target{42};
+    auto *original = source.target<large_target>();
+    REQUIRE(original != nullptr);
+    delegate<int()> moved(rainy::utility::move(source));
+    REQUIRE(source.empty());
+    REQUIRE(moved.target<large_target>() == original);
+    delegate<int()> small = [] { return 3; };
+    moved.swap(small);
+    REQUIRE(moved() == 3);
+    REQUIRE(small.target<large_target>() == original);
+    small = rainy::utility::move(small);
+    REQUIRE(small() == 42);
+}
+
+TEST_CASE("delegate can rebind from its own heap target", "[delegate]") {
+    delegate<int()> d = large_target{23};
+    d.rebind(*d.target<large_target>());
+    REQUIRE(d() == 23);
+}
+
+TEST_CASE("move_only_delegate avoids potentially throwing target moves", "[move_only_delegate]") {
+    throwing_move_target target;
+    move_only_delegate<int()> d(target);
+    auto *original = d.target<throwing_move_target>();
+    move_only_delegate<int()> moved;
+    moved = rainy::utility::move(d);
+    REQUIRE(d.empty());
+    REQUIRE(d.target_type() == rainy_typeid(void));
+    REQUIRE(moved.target<throwing_move_target>() == original);
+    REQUIRE(moved.target_type() == rainy_typeid(throwing_move_target));
+    REQUIRE(moved() == 17);
+}
+
+namespace {
+    struct aligned_target {
+        alignas(16) int value;
+
+        int operator()() const {
+            return value;
+        }
+    };
+
+    struct soo_edge_target {
+        int head;
+        char padding[28]{};
+        int tail;
+
+        int operator()() const {
+            return head + tail;
+        }
+    };
+
+    struct counted_target {
+        static inline int alive = 0;
+
+        int value;
+        char padding[64]{};
+
+        explicit counted_target(int value) : value(value) {
+            ++alive;
+        }
+
+        counted_target(const counted_target &other) : value(other.value) {
+            ++alive;
+        }
+
+        counted_target(counted_target &&other) noexcept : value(other.value) {
+            ++alive;
+            other.value = -1;
+        }
+
+        ~counted_target() {
+            --alive;
+        }
+
+        int operator()() const {
+            return value;
+        }
+    };
+}
+
+TEST_CASE("delegate keeps over-aligned callables properly aligned", "[delegate]") {
+    delegate<int()> d = aligned_target{29};
+    auto *original = d.target<aligned_target>();
+    REQUIRE(original != nullptr);
+    REQUIRE(reinterpret_cast<std::uintptr_t>(original) % alignof(aligned_target) == 0);
+    REQUIRE(d() == 29);
+    delegate<int()> copied(d);
+    auto *copy = copied.target<aligned_target>();
+    REQUIRE(copy != nullptr);
+    REQUIRE(copy != original);
+    REQUIRE(reinterpret_cast<std::uintptr_t>(copy) % alignof(aligned_target) == 0);
+    REQUIRE(copied() == 29);
+}
+
+TEST_CASE("delegate inline storage honors the buffer boundary", "[delegate]") {
+    soo_edge_target edge{};
+    edge.head = 13;
+    edge.tail = 29;
+    delegate<int()> d = edge;
+    REQUIRE(d() == 42);
+    soo_edge_target other{};
+    other.head = 20;
+    other.tail = 22;
+    d = other;
+    REQUIRE(d() == 42);
+    d.reset();
+    REQUIRE(d.empty());
+}
+
+TEST_CASE("delegate self assignment preserves the stored target", "[delegate]") {
+    delegate<int()> d = large_target{11};
+    auto *original = d.target<large_target>();
+    delegate<int()> &alias = d;
+    d = alias;
+    REQUIRE(d() == 11);
+    REQUIRE(d.target<large_target>() == original);
+    d = rainy::utility::move(alias);
+    REQUIRE(d() == 11);
+    REQUIRE(d.target<large_target>() == original);
+}
+
+TEST_CASE("delegate balances stored callable lifetimes", "[delegate]") {
+    counted_target::alive = 0;
+    {
+        delegate<int()> a = counted_target{7};
+        delegate<int()> b = a;
+        REQUIRE(counted_target::alive == 2);
+        delegate<int()> c = rainy::utility::move(a);
+        REQUIRE(a.empty());
+        REQUIRE(counted_target::alive == 2);
+        b.swap(c);
+        REQUIRE(counted_target::alive == 2);
+        b.reset();
+        REQUIRE(counted_target::alive == 1);
+        c = counted_target{9};
+        REQUIRE(counted_target::alive == 1);
+        REQUIRE(c() == 9);
+    }
+    REQUIRE(counted_target::alive == 0);
+}
