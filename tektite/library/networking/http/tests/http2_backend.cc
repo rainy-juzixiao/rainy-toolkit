@@ -162,6 +162,7 @@ TEST_CASE("HTTP/2 prior knowledge multiplexes requests and replenishes body wind
 
     const rainy::core::text::string large(1024 * 1024, 'h');
     const auto echoed = agent.post("/echo", large);
+    CAPTURE(echoed.error().value(), echoed.error().message());
     REQUIRE(echoed);
     CHECK(echoed->body() == large);
     fixture.stop();

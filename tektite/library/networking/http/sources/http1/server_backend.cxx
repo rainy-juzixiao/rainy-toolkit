@@ -20,6 +20,7 @@
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/http1/writer.hpp>
 #include <rainy/networking/http/implements/http2/frame.hpp>
+#include <rainy/networking/http/implements/reactor.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http::http1 {
@@ -68,7 +69,6 @@ namespace rainy::networking::http::http1 {
         constexpr std::size_t worker_count = 8;
         constexpr std::size_t queue_limit = 64;
         constexpr std::size_t idle_limit = 128;
-        constexpr auto accept_interval = std::chrono::milliseconds(20);
 
         struct idle_connection {
             core::memory::nebula_ptr<connection> stream;
@@ -86,7 +86,9 @@ namespace rainy::networking::http::http1 {
                        implements::request_dispatch dispatcher, const multiplexed_dispatch alternative) :
                 options(utility::move(configuration)), tls(utility::move(tls_context)),
                 dispatch(core::memory::make_shared<implements::request_dispatch>(utility::move(dispatcher))), multiplex(alternative) {
-                active.reserve(worker_count);
+                active.reserve(worker_count * (idle_limit + 1));
+                queue.reserve(queue_limit);
+                idle.reserve(idle_limit);
             }
 
             void stop() {
@@ -263,70 +265,155 @@ namespace rainy::networking::http::http1 {
 
             void park(core::memory::nebula_ptr<connection> stream) {
                 foundation::concurrency::unique_lock lock(mutex);
-                if (!stopping.load() && idle.size() < idle_limit) {
+                if (!stopping.load() && idle.size() + watching < idle_limit) {
                     idle.push_back({utility::move(stream), foundation::io::net::implements::after(options.idle_timeout)}); // NOLINT
                 }
             }
 
-            void schedule_ready() {
+            rain_fn watch_idle(idle_connection item) -> void {
+                // Pipelined bytes and decrypted TLS records need no new socket event.
+                const auto error =
+                    item.stream->input.buffered() ? std::error_code{} : item.stream->wait_readable(item.expires, stopping);
                 foundation::concurrency::unique_lock lock(mutex);
-                auto position = idle.begin();
-                const auto now = std::chrono::steady_clock::now();
-                while (position != idle.end()) {
-                    if (position->expires <= now) {
-                        position->stream->abort();
-                        position = idle.erase(position);
-                    } else if (queue.size() < queue_limit && position->stream->readable()) {
-                        queue.push_back(utility::move(position->stream));
-                        position = idle.erase(position);
-                        ready.notify_one();
-                    } else {
-                        ++position;
+                while (!error && !stopping.load() && queue.size() >= queue_limit && std::chrono::steady_clock::now() < item.expires) {
+                    lock.unlock();
+                    implements::reactor::suspend();
+                    lock.lock();
+                }
+                --watching;
+                if (error || stopping.load() || std::chrono::steady_clock::now() >= item.expires) {
+                    lock.unlock();
+                    item.stream->abort();
+                    return;
+                }
+                queue.push_back(utility::move(item.stream));
+                lock.unlock();
+                ready.notify_one();
+            }
+
+            rain_fn listen(listener &source, std::error_code &error) -> void {
+                implements::reactor loop;
+                loop.start([&] {
+                    try {
+                        while (!stopping.load()) {
+                            auto stream = source.accept(stopping, implements::deadline::max(), error);
+                            if (error) {
+                                break;
+                            }
+                            park(utility::move(stream));
+                        }
+                    } catch (const std::system_error &failure) {
+                        error = failure.code();
+                    } catch (...) {
+                        error = std::make_error_code(std::errc::not_enough_memory);
+                    }
+                    stop();
+                });
+                // Always drain outstanding native requests before releasing their stacks.
+                while (!loop.empty()) {
+                    try {
+                        while (!stopping.load() && !loop.full()) {
+                            foundation::concurrency::unique_lock lock(mutex);
+                            if (idle.empty()) {
+                                break;
+                            }
+                            auto item = utility::move(idle.back());
+                            idle.pop_back();
+                            ++watching;
+                            lock.unlock();
+                            try {
+                                loop.start([this, item = utility::move(item)]() mutable { watch_idle(utility::move(item)); },
+                                           [this] { stop(); });
+                            } catch (...) {
+                                lock.lock();
+                                --watching;
+                                throw;
+                            }
+                        }
+                    } catch (...) {
+                        error = std::make_error_code(std::errc::not_enough_memory);
+                        stop();
+                    }
+                    loop.advance();
+                }
+            }
+
+            rain_fn process(core::memory::nebula_ptr<connection> stream) -> void {
+                auto action = connection_action::abort;
+                try {
+                    action = handle(*stream);
+                } catch (...) {
+                }
+                {
+                    foundation::concurrency::unique_lock lock(mutex);
+                    if (action == connection_action::abort || force.load()) {
+                        stream->abort();
+                        action = connection_action::abort;
+                    } else if (action == connection_action::close) {
+                        stream->close();
+                    }
+                    const auto it = core::algorithm::find(active.begin(), active.end(), stream.get());
+                    active.erase(it);
+                }
+                if (action == connection_action::keep) {
+                    try {
+                        park(utility::move(stream));
+                    } catch (...) {
                     }
                 }
             }
 
-            void work() {
+            rain_fn work() -> void {
+                implements::reactor loop;
                 for (;;) {
                     core::memory::nebula_ptr<connection> stream;
                     {
                         foundation::concurrency::unique_lock lock(mutex);
-                        ready.wait(lock, [&] { return stopping.load() || !queue.empty(); });
-                        if (stopping.load()) {
-                            break;
+                        const bool idle = loop.empty();
+                        if (idle) {
+                            ready.wait(lock, [&] { return stopping.load() || !queue.empty(); });
+                            if (stopping.load()) {
+                                break;
+                            }
                         }
-                        stream = utility::move(queue.front());
-                        queue.erase(queue.begin());
-                        active.push_back(stream.get());
-                    }
-                    auto action = connection_action::abort;
-                    try {
-                        action = handle(*stream);
-                    } catch (...) {
-                    }
-                    {
-                        foundation::concurrency::unique_lock lock(mutex);
-                        if (action == connection_action::abort || force.load()) {
-                            stream->abort();
-                            action = connection_action::abort;
-                        } else if (action == connection_action::close) {
-                            stream->close();
+
+                        // A synchronous handler can block its entire reactor. Assign work to
+                        // idle threads first, then multiplex when every worker owns a session.
+                        if (!stopping.load() && !queue.empty() && !loop.full() && (idle || busy_workers == workers)) {
+                            if (idle) {
+                                ++busy_workers;
+                            }
+                            stream = utility::move(queue.front());
+                            queue.erase(queue.begin());
+                            if (!queue.empty() && busy_workers < workers) {
+                                ready.notify_one();
+                            }
                         }
-                        const auto it = core::algorithm::find(active.begin(), active.end(), stream.get());
-                        active.erase(it);
                     }
-                    if (action == connection_action::keep) {
+                    if (stream) {
                         try {
-                            park(utility::move(stream));
+                            loop.start(
+                                [this, stream = utility::move(stream)]() mutable {
+                                    {
+                                        foundation::concurrency::unique_lock lock(mutex);
+                                        active.push_back(stream.get());
+                                    }
+                                    process(utility::move(stream));
+                                },
+                                [this] { stop(); });
                         } catch (...) {
+                            // Allocation failed before admission. The owning closure closes the stream.
                         }
+                    } else {
+                        loop.advance(force.load());
+                    }
+
+                    // Release the reservation after the last session, including a failed start.
+                    if (loop.empty()) {
+                        foundation::concurrency::unique_lock lock(mutex);
+                        --busy_workers;
                     }
                 }
-                {
-                    foundation::concurrency::unique_lock lock(mutex);
-                    --workers;
-                }
-                ready.notify_all();
             }
 
             const server_options options;
@@ -337,11 +424,13 @@ namespace rainy::networking::http::http1 {
             foundation::concurrency::condition_variable ready;
             core::collections::vector<core::memory::nebula_ptr<connection>> queue;
             core::collections::vector<idle_connection> idle;
+            std::size_t watching{0};
             core::collections::vector<connection *> active;
             core::concurrency::atomic<bool> stopping{false};
             core::concurrency::atomic<bool> force{false};
             implements::deadline shutdown_limit{implements::deadline::max()};
             std::size_t workers{0};
+            std::size_t busy_workers{0};
         };
 
         class server_backend final : public implements::server_backend {
@@ -378,30 +467,31 @@ namespace rainy::networking::http::http1 {
                     run_ = run;
                 }
 
-                core::collections::vector<foundation::concurrency::thread> threads;
+                implements::route_worker threads[worker_count];
+                std::size_t started = 0;
                 std::error_code error;
                 try {
-                    threads.reserve(worker_count);
                     for (std::size_t i = 0; i < worker_count; ++i) {
                         foundation::concurrency::unique_lock lock(run->mutex);
                         if (run->stopping.load()) {
                             break;
                         }
-                        threads.emplace_back([run] { run->work(); });
+                        threads[i].start([run] {
+                            try {
+                                run->work();
+                            } catch (...) {
+                                run->stop();
+                            }
+                            {
+                                foundation::concurrency::unique_lock guard(run->mutex);
+                                --run->workers;
+                            }
+                            run->ready.notify_all();
+                        });
+                        ++started;
                         ++run->workers;
                     }
-                    while (!run->stopping.load()) {
-                        run->schedule_ready();
-                        auto stream = listener_.accept(run->stopping, foundation::io::net::implements::after(accept_interval), error);
-                        if (error == std::errc::timed_out) {
-                            error.clear();
-                            continue;
-                        }
-                        if (error) {
-                            break;
-                        }
-                        run->park(utility::move(stream));
-                    }
+                    run->listen(listener_, error);
                 } catch (const std::system_error &failure) {
                     error = failure.code();
                 } catch (...) {
@@ -429,10 +519,11 @@ namespace rainy::networking::http::http1 {
                     for (const auto *stream: run->active) {
                         stream->interrupt();
                     }
+                    run->ready.wait(lock, all_finished);
                 }
                 lock.unlock();
-                for (auto &thread: threads) {
-                    thread.join();
+                for (std::size_t i = 0; i < started; ++i) {
+                    threads[i].join();
                 }
                 {
                     foundation::concurrency::unique_lock state_lock(mutex_);

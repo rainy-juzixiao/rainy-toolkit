@@ -17,6 +17,7 @@
 #include <rainy/core/mechanism/pattern_matching.hpp>
 #include <rainy/networking/http/client.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/implements/reactor.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http {
@@ -34,7 +35,7 @@ namespace rainy::networking::http {
     client::client(client_options options) : client({}, utility::move(options)) {
     }
 
-    client::client(core::text::string_view base_url, client_options options) : state_(core::memory::make_nebula<state>()) {
+    client::client(core::text::string_view base_url, client_options options) : state_(core::memory::make_shared<state>()) {
         if (!base_url.empty()) {
             state_->base = parse_url(base_url, state_->base_error);
             if (!state_->base_error && state_->base.host().empty()) {
@@ -340,3 +341,43 @@ namespace rainy::networking::http {
         }
     }
 }
+
+#if RAINY_HAS_CXX20
+namespace rainy::networking::http {
+
+    rain_fn client::async_send(request message) -> async_result {
+        auto [pending, resolve, reject] = async_result::make();
+        try {
+            const bool accepted = implements::reactor::submit(
+                [shared = state_, message = utility::move(message), resolve, reject]() mutable {
+                    try {
+                        client agent(utility::move(shared));
+                        resolve(agent.send(message));
+                    } catch (...) {
+                        reject(std::current_exception());
+                    }
+                },
+                [reject]() mutable { reject(std::current_exception()); });
+            if (!accepted) {
+                resolve(result{std::make_error_code(std::errc::resource_unavailable_try_again)});
+            }
+        } catch (...) {
+            reject(std::current_exception());
+        }
+        return pending;
+    }
+
+    rain_fn client::async_get(core::text::string_view url, const header_fields &headers) -> async_result {
+        request_target target;
+        target.path(url);
+        return async_send(make_request("GET", utility::move(target), headers, {}, {}));
+    }
+
+    rain_fn client::async_post(core::text::string_view url, core::text::string_view body, core::text::string_view type,
+                               const header_fields &headers) -> async_result {
+        request_target target;
+        target.path(url);
+        return async_send(make_request("POST", utility::move(target), headers, body, type));
+    }
+}
+#endif

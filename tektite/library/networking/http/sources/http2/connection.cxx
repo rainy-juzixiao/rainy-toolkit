@@ -17,10 +17,11 @@
 #include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/networking/http/implements/http1/core.hpp>
-#include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/implements/http2/connection.hpp>
 #include <rainy/networking/http/implements/http2/hpack_decoder.hpp>
 #include <rainy/networking/http/implements/http2/hpack_encoder.hpp>
+#include <rainy/networking/http/implements/reactor.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http::http2 {
     namespace {
@@ -399,7 +400,7 @@ namespace rainy::networking::http::http2 {
         std::error_code next_body(stream &item, core::text::string &bytes, std::size_t maximum) {
             foundation::concurrency::unique_lock lock(mutex);
             const auto ready = [&] { return item.input_error || item.error || !item.incoming_body.empty() || !item.can_receive(); };
-            if (!changed.wait_until(lock, item.limit, ready)) {
+            if (!implements::wait_ready(lock, changed, item.limit, ready)) {
                 auto error = std::make_error_code(std::errc::timed_out);
                 reset(item, error_code::cancel, error);
                 return error;
@@ -923,6 +924,11 @@ namespace rainy::networking::http::http2 {
         state_->changed.notify_all();
     }
 
+    rain_fn connection::fail_start(std::error_code error) noexcept -> void {
+        // No driver entered run(), so there is no later shutdown pass.
+        state_->terminate(error);
+    }
+
     result connection::send(const request &message, const implements::deadline limit) {
         return send_body(message, nullptr, limit);
     }
@@ -963,9 +969,7 @@ namespace rainy::networking::http::http2 {
         state_->streams.push_back(item);
         state_->changed.notify_all();
         const auto done = [&] { return item->completed || (select && item->received_headers); };
-        if (limit == implements::deadline::max()) {
-            state_->changed.wait(lock, done);
-        } else if (!state_->changed.wait_until(lock, limit, done)) {
+        if (!implements::wait_ready(lock, state_->changed, limit, done)) {
             item->cancelled = true;
             state_->changed.notify_all();
             return std::make_error_code(std::errc::timed_out);
@@ -1078,8 +1082,14 @@ namespace rainy::networking::http::http2 {
                         error = std::make_error_code(std::errc::protocol_error);
                     }
                 } else if (!wrote) {
-                    foundation::concurrency::unique_lock lock(s.mutex);
-                    s.changed.wait_for(lock, poll_interval);
+                    // The dedicated client driver can wait for queued writes.
+                    // Server workers share their thread with other connections.
+                    if (!s.client && implements::reactor::active()) {
+                        implements::reactor::suspend();
+                    } else {
+                        foundation::concurrency::unique_lock lock(s.mutex);
+                        s.changed.wait_for(lock, poll_interval);
+                    }
                 }
             }
         } catch (...) {
@@ -1091,50 +1101,8 @@ namespace rainy::networking::http::http2 {
 
     void connection::dispatch(const implements::request_dispatch &handler) {
         auto &s = *state_;
-        for (;;) {
-            state::stream_ptr selected;
-            request input;
-            bool has_body = false;
-            {
-                foundation::concurrency::unique_lock lock(s.mutex);
-                s.changed.wait(lock, [&] {
-                    if (s.finished.load()) {
-                        return true;
-                    }
-                    for (const auto &item: s.streams) {
-                        if (item->request_ready && item->state != stream_state::closed) {
-                            selected = item;
-                            return true;
-                        }
-                    }
-                    return false;
-                });
-                if (s.finished.load()) {
-                    return;
-                }
-                selected->request_ready = false;
-                selected->handling = true;
-                if (selected->tunnel_protocol.empty()) {
-                    has_body = selected->can_receive() || !selected->incoming_body.empty() || selected->input_error;
-                    input = utility::move(selected->incoming_request);
-                }
-            }
-            if (!selected->tunnel_protocol.empty()) {
-                stream_channel channel(*this, selected);
-                try {
-                    s.on_connect(channel);
-                    if (!selected->tunnel_accepted) {
-                        channel.reject(http_code::not_implemented);
-                    }
-                    channel.close_write();
-                } catch (...) {
-                    channel.reset(std::make_error_code(std::errc::connection_aborted));
-                }
-                foundation::concurrency::unique_lock lock(s.mutex);
-                selected->handling = false;
-                selected->limit = foundation::io::net::implements::after(s.request_timeout);
-                continue;
-            }
+        implements::reactor loop;
+        auto serve = [&](state::stream_ptr selected, request input, bool has_body) {
             core::memory::shared_ptr<implements::body_stream> inbound;
             if (has_body && selected->streamed_input && input.method() != "HEAD" && input.method() != "CONNECT") {
                 inbound = implements::body_access::attach(input, [&](core::text::string &bytes, std::size_t maximum) {
@@ -1158,7 +1126,7 @@ namespace rainy::networking::http::http2 {
                 foundation::concurrency::unique_lock lock(s.mutex);
                 selected->handling = false;
                 s.reset(*selected, error_code::internal_error, read_error);
-                continue;
+                return;
             }
             implements::body_access::expire(inbound);
             header_fields fields;
@@ -1212,6 +1180,77 @@ namespace rainy::networking::http::http2 {
                     selected->outgoing_ready = true;
                 }
                 s.changed.notify_all();
+            }
+        };
+        for (;;) {
+            state::stream_ptr selected;
+            request input;
+            bool has_body = false;
+            {
+                foundation::concurrency::unique_lock lock(s.mutex);
+                const auto available = [&] {
+                    if (s.finished.load()) {
+                        return true;
+                    }
+                    for (const auto &item: s.streams) {
+                        if (item->request_ready && item->state != stream_state::closed) {
+                            selected = item;
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (loop.empty()) {
+                    s.changed.wait(lock, available);
+                } else if (loop.full() || !available() || s.finished.load()) {
+                    lock.unlock();
+                    loop.advance(s.finished.load());
+                    continue;
+                }
+                if (s.finished.load()) {
+                    return;
+                }
+                selected->request_ready = false;
+                selected->handling = true;
+                if (selected->tunnel_protocol.empty()) {
+                    has_body = selected->can_receive() || !selected->incoming_body.empty() || selected->input_error;
+                    input = utility::move(selected->incoming_request);
+                }
+            }
+            if (!selected->tunnel_protocol.empty()) {
+                stream_channel channel(*this, selected);
+                try {
+                    s.on_connect(channel);
+                    if (!selected->tunnel_accepted) {
+                        channel.reject(http_code::not_implemented);
+                    }
+                    channel.close_write();
+                } catch (...) {
+                    channel.reset(std::make_error_code(std::errc::connection_aborted));
+                }
+                foundation::concurrency::unique_lock lock(s.mutex);
+                selected->handling = false;
+                selected->limit = foundation::io::net::implements::after(s.request_timeout);
+                continue;
+            }
+            auto fail = [&, selected] {
+                foundation::concurrency::unique_lock lock(s.mutex);
+                selected->handling = false;
+                if (selected->state != stream_state::closed) {
+                    try {
+                        s.reset(*selected, error_code::internal_error, std::make_error_code(std::errc::io_error));
+                    } catch (...) {
+                        s.stop_requested = true;
+                        s.changed.notify_all();
+                    }
+                }
+            };
+            try {
+                loop.start([&, selected, input = utility::move(input),
+                            has_body]() mutable { serve(selected, utility::move(input), has_body); },
+                           fail);
+            } catch (...) {
+                fail();
             }
         }
     }

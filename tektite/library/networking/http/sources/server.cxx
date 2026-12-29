@@ -16,17 +16,85 @@
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
+#include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
+#include <rainy/networking/http/implements/reactor.hpp>
 #include <rainy/networking/http/server.hpp>
+
+namespace rainy::networking::http::implements {
+#if RAINY_HAS_CXX20
+    namespace {
+        using route_result = foundation::coroutine::promise<response>;
+        thread_local core::collections::vector<route_result> late_routes;
+
+        rain_fn invoke_route(core::memory::shared_ptr<server::async_handler> handler, request input)
+            -> foundation::coroutine::task<response> {
+            // The coroutine frame owns both references used by the user task.
+            co_return co_await (*handler)(input);
+        }
+    }
+#endif
+
+    rain_fn route_worker::start(reactor::operation job) -> void {
+        thread_.start([this, job = utility::move(job)]() mutable {
+            {
+                auto run = utility::move(job);
+                run();
+            }
+#if RAINY_HAS_CXX20
+            if (!late_routes.empty()) {
+                // After this publication the server may destroy the worker handle.
+                status_.store(status::draining);
+                while (!late_routes.empty()) {
+                    try {
+                        if (!foundation::coroutine::flush()) {
+                            foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{10});
+                        }
+                    } catch (...) {
+                        // Continue servicing the other pending continuations.
+                    }
+                    for (auto it = late_routes.begin(); it != late_routes.end();) {
+                        if (it->is_pending()) {
+                            ++it;
+                        } else {
+                            it = late_routes.erase(it);
+                        }
+                    }
+                }
+                return;
+            }
+#endif
+            status_.store(status::finished);
+        });
+    }
+
+    rain_fn route_worker::join() -> void {
+        while (status_.load() == status::running) {
+            if (reactor::active()) {
+                reactor::suspend();
+            } else {
+                foundation::concurrency::this_thread::yield();
+            }
+        }
+        if (status_.load() == status::draining) {
+            thread_.detach();
+        } else {
+            thread_.join();
+        }
+    }
+}
 
 namespace rainy::networking::http {
     namespace {
+
+        using filters = core::collections::vector<core::memory::shared_ptr<server::middleware>>;
 
         struct route_entry {
             core::text::string method;
             core::text::string pattern;
             server::handler_type handler;
             bool parameterized;
+            filters local;
         };
 
         using route_ptr = core::memory::shared_ptr<route_entry>;
@@ -43,7 +111,7 @@ namespace rainy::networking::http {
         bool has_parameter(core::text::string_view pattern) {
             for (;;) {
                 const auto slash = pattern.find('/');
-                if (is_parameter(pattern.substr(0, slash))) {
+                if (pattern == "*" || is_parameter(pattern.substr(0, slash))) {
                     return true;
                 }
                 if (slash == core::text::string_view::npos) {
@@ -55,6 +123,10 @@ namespace rainy::networking::http {
 
         bool match_path(core::text::string_view pattern, core::text::string_view path, header_fields &parameters) {
             for (;;) {
+                if (pattern == "*") {
+                    parameters.push_back({"*", core::text::string(path)});
+                    return true;
+                }
                 const auto next_pattern = pattern.find('/');
                 const auto next_path = path.find('/');
                 const auto part = pattern.substr(0, next_pattern);
@@ -90,10 +162,18 @@ namespace rainy::networking::http {
                 return !entry->parameterized && view(entry->pattern) == path;
             });
 
+            const bool named = !exact && core::algorithm::any_of(routes.begin(), routes.end(), [&](const auto &entry) {
+                header_fields ignored;
+                return entry->parameterized && !view(entry->pattern).ends_with("/*") && view(entry->pattern) != "*" &&
+                       match_path(view(entry->pattern), path, ignored);
+            });
             route_ptr fallback;
             header_fields fallback_params;
             core::collections::vector<core::text::string> allowed;
             for (const auto &entry: routes) {
+                if (named && (view(entry->pattern).ends_with("/*") || view(entry->pattern) == "*")) {
+                    continue;
+                }
                 header_fields matched_params;
                 if (exact ? entry->parameterized || view(entry->pattern) != path
                           : !match_path(view(entry->pattern), path, matched_params)) {
@@ -141,22 +221,34 @@ namespace rainy::networking::http {
         const server_options options;
         mutable foundation::concurrency::mutex mutex;
         route_table routes;
+        filters global;
         std::error_code error;
         core::memory::nebula_ptr<implements::server_backend> backend;
     };
 
-    server::server(server_options options) : state_(core::memory::make_nebula<state>(utility::move(options))) {
+    server::server(server_options options) : state_(core::memory::make_shared<state>(utility::move(options))) {
     }
 
-    server::~server() = default;
+    server::~server() {
+        stop();
+    }
     server::server(server &&right) noexcept = default;
-    server &server::operator=(server &&right) noexcept = default;
+    server &server::operator=(server &&right) noexcept {
+        if (this != &right) {
+            stop();
+            state_ = utility::move(right.state_);
+        }
+        return *this;
+    }
 
     server &server::route(const core::text::string_view method, const core::text::string_view pattern, handler_type handler) {
         if (state_ && handler) {
             foundation::concurrency::unique_lock lock(state_->mutex);
-            auto entry = core::memory::make_shared<route_entry>(
-                route_entry{core::text::string(method), core::text::string(pattern), utility::move(handler), has_parameter(pattern)}); // NOLINT
+            auto entry = core::memory::make_shared<route_entry>(route_entry{core::text::string(method),
+                                                                            core::text::string(pattern),
+                                                                            utility::move(handler),
+                                                                            has_parameter(pattern),
+                                                                            {}}); // NOLINT
             for (auto &registered: state_->routes) {
                 if (view(registered->method) == method && view(registered->pattern) == pattern) {
                     registered = utility::move(entry);
@@ -220,11 +312,98 @@ namespace rainy::networking::http {
         return state_->backend ? state_->backend->local_address() : address{};
     }
 
+    rain_fn server::use(middleware filter) -> server & {
+        if (filter) {
+            foundation::concurrency::unique_lock lock(state_->mutex);
+            state_->global.emplace_back(core::memory::make_shared<middleware>(utility::move(filter)));
+        }
+        return *this;
+    }
+
+    rain_fn server::group(core::text::string_view prefix, functional::move_only_delegate<void(server &)> configure) -> server & {
+        server nested;
+        configure(nested);
+        while (!prefix.empty() && prefix.back() == '/') {
+            prefix = prefix.substr(0, prefix.size() - 1);
+        }
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        for (auto &entry: nested.state_->routes) {
+            core::text::string full(prefix);
+            if (!entry->pattern.empty() && entry->pattern.front() != '/') {
+                full += "/";
+            }
+            full += entry->pattern;
+            entry->pattern = utility::move(full);
+            entry->parameterized = has_parameter(view(entry->pattern));
+            filters chain = nested.state_->global;
+            for (const auto &local: entry->local) {
+                chain.emplace_back(local);
+            }
+            entry->local = utility::move(chain);
+            bool replaced = false;
+            for (auto &old: state_->routes) {
+                if (old->pattern == entry->pattern && old->method == entry->method) {
+                    old = entry;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                state_->routes.emplace_back(entry);
+            }
+        }
+        return *this;
+    }
+
+#if RAINY_HAS_CXX20
+    rain_fn server::async_route(core::text::string_view method, core::text::string_view pattern, async_handler handler) -> server & {
+        auto shared = core::memory::make_shared<async_handler>(utility::move(handler));
+        return route(method, pattern, [shared](const request &message) {
+            request input(message);
+            if (message.body_stream_) {
+                // Preserve any materialized body read by middleware.
+                input.body_ = message.body_;
+            }
+            auto pending = implements::invoke_route(shared, utility::move(input)).as_promise();
+            while (pending.is_pending()) {
+                if (implements::reactor::active()) {
+                    const auto completed = implements::reactor::suspend_until(
+                        &pending, [](void *value) { return !static_cast<decltype(pending) *>(value)->is_pending(); });
+                    if (!completed) {
+                        implements::late_routes.emplace_back(utility::move(pending));
+                        return response{http_code::service_unavailable};
+                    }
+                } else if (!foundation::coroutine::flush()) {
+                    foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+                }
+            }
+            return pending.get();
+        });
+    }
+
+    rain_fn server::async_serve() -> foundation::coroutine::promise<std::error_code> {
+        auto [pending, resolve, reject] = foundation::coroutine::promise<std::error_code>::make();
+        foundation::concurrency::thread([shared = state_, resolve, reject] {
+            try {
+                resolve(serve_state(shared));
+            } catch (...) {
+                reject(std::current_exception());
+            }
+        }).detach();
+        return pending;
+    }
+#endif
+
     std::error_code server::serve() {
+        return serve_state(state_);
+    }
+
+    rain_fn server::serve_state(core::memory::shared_ptr<state> state_) -> std::error_code {
         if (!state_) {
             return std::make_error_code(std::errc::not_connected);
         }
         route_table snapshot;
+        filters global;
         implements::server_backend *backend;
         {
             foundation::concurrency::unique_lock lock(state_->mutex);
@@ -236,11 +415,24 @@ namespace rainy::networking::http {
                 return state_->error ? state_->error : std::make_error_code(std::errc::not_connected);
             }
             snapshot = state_->routes;
+            global = state_->global;
         }
-        return backend->serve([routes = utility::move(snapshot)](request &message) {
+        return backend->serve([routes = utility::move(snapshot), global = utility::move(global)](request &message) {
             route_ptr selected;
             auto fallback = dispatch_request(routes, message, message.path_params_, selected);
-            return selected ? selected->handler(message) : fallback;
+            const auto invoke = [&](auto &self, std::size_t index) -> response {
+                if (index >= global.size() && (!selected || index - global.size() >= selected->local.size())) {
+                    return selected ? selected->handler(message) : fallback;
+                }
+                const auto &filter = index < global.size() ? global[index] : selected->local[index - global.size()];
+                next_handler next = [&] { return self(self, index + 1); };
+                return (*filter)(message, next);
+            };
+            try {
+                return invoke(invoke, 0);
+            } catch (...) {
+                return response{http_code::internal_server_error};
+            }
         });
     }
 

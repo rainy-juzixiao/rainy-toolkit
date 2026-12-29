@@ -13,29 +13,36 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/http2/connection.hpp>
+#include <rainy/networking/http/implements/reactor.hpp>
 
 namespace rainy::networking::http::http2 {
-    static bool serve_connection(foundation::io::net::implements::deadline_stream &wire,
-                                 core::memory::shared_ptr<implements::request_dispatch> handler, const server_options &options,
-                                 const core::concurrency::atomic<bool> &shutdown, bool preface_received) {
+    static rain_fn serve_connection(foundation::io::net::implements::deadline_stream &wire,
+                                    core::memory::shared_ptr<implements::request_dispatch> handler, const server_options &options,
+                                    const core::concurrency::atomic<bool> &shutdown, bool preface_received) -> bool {
         auto session = core::memory::make_shared<connection>(false, options.max_request_header_size, options.max_request_body_size,
                                                              options.request_timeout, preface_received, false, options.max_response_body_size);
-        core::collections::vector<foundation::concurrency::thread> workers;
         constexpr std::size_t worker_count = 8;
-        workers.reserve(worker_count);
+        implements::route_worker workers[worker_count];
+        std::size_t started = 0;
         try {
             for (std::size_t i = 0; i != worker_count; ++i) {
-                workers.emplace_back([session, handler] { session->dispatch(*handler); });
+                workers[i].start([session, handler] {
+                    try {
+                        session->dispatch(*handler);
+                    } catch (...) {
+                        session->stop();
+                    }
+                });
+                ++started;
             }
         } catch (...) {
             session->stop();
         }
         const auto error = session->run(wire, &shutdown, options.shutdown_timeout);
-        for (auto &worker: workers) {
-            worker.join();
+        for (std::size_t i = 0; i < started; ++i) {
+            workers[i].join();
         }
         return !error;
     }

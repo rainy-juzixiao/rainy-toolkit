@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <rainy/networking/http/implements/http1/pool.hpp>
+#include <rainy/networking/http/implements/reactor.hpp>
 
 namespace rainy::networking::http::http1 {
     namespace {
@@ -67,11 +68,15 @@ namespace rainy::networking::http::http1 {
                 active_.push_back({key, 1}); // NOLINT
                 return true;
             }
-            if (position->count < max_connections_per_origin) {
+            if (position->count < (implements::reactor::active() ? 64u : max_connections_per_origin)) {
                 ++position->count;
                 return true;
             }
-            if (limit == implements::deadline::max()) {
+            if (implements::reactor::active()) {
+                lock.unlock();
+                implements::reactor::suspend();
+                lock.lock();
+            } else if (limit == implements::deadline::max()) {
                 available_.wait(lock);
             } else {
                 available_.wait_until(lock, limit);

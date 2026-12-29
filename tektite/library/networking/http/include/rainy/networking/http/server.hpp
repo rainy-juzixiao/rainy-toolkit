@@ -17,6 +17,8 @@
 #define RAINY_NETWORKING_HTTP_SERVER_HPP
 #include <rainy/core/functional/delegate.hpp>
 #include <rainy/core/memory/nebula_ptr.hpp>
+#include <rainy/core/type_traits.hpp>
+#include <rainy/networking/http/async.hpp>
 #include <rainy/networking/http/options.hpp>
 #include <rainy/networking/http/request.hpp>
 #include <rainy/networking/http/response.hpp>
@@ -86,7 +88,24 @@ namespace rainy::networking::http {
          */
         std::size_t max_response_body_size{0};
     };
+}
 
+#if RAINY_HAS_CXX20
+namespace rainy::networking::http::implements {
+    template <typename Fx, typename Ty = void>
+    struct is_async_handler : type_traits::helper::false_type {};
+
+    template <typename Fx>
+    struct is_async_handler<
+        Fx, type_traits::other_trans::void_t<decltype(utility::declval<Fx &>()(utility::declval<const request &>()).as_promise())>>
+        : type_traits::helper::true_type {};
+
+    template <typename Fx>
+    using enable_async_handler_t = type_traits::other_trans::enable_if_t<is_async_handler<Fx>::value, int>;
+}
+#endif
+
+namespace rainy::networking::http {
     /**
      * \lang english
      * @brief Owns the HTTP server and its handlers.
@@ -265,9 +284,56 @@ namespace rainy::networking::http {
          */
         void stop() noexcept;
 
+        using next_handler = functional::delegate<response()>;
+        using middleware = functional::move_only_delegate<response(const request &, const next_handler &)>;
+#if RAINY_HAS_CXX20
+        using async_handler = functional::move_only_delegate<foundation::coroutine::task<response>(const request &)>;
+#endif
+        rain_fn use(middleware filter) -> server &;
+        rain_fn group(core::text::string_view prefix, functional::move_only_delegate<void(server &)> configure) -> server &;
+#if RAINY_HAS_CXX20
+        rain_fn async_route(core::text::string_view method, core::text::string_view pattern, async_handler handler) -> server &;
+        rain_fn async_serve() -> foundation::coroutine::promise<std::error_code>;
+
+        template <typename Fx, implements::enable_async_handler_t<Fx> = 0>
+        rain_fn get(core::text::string_view pattern, Fx &&handler) -> server & {
+            return async_route("GET", pattern, utility::forward<Fx>(handler));
+        }
+
+        template <typename Fx, implements::enable_async_handler_t<Fx> = 0>
+        rain_fn post(core::text::string_view pattern, Fx &&handler) -> server & {
+            return async_route("POST", pattern, utility::forward<Fx>(handler));
+        }
+
+        template <typename Fx, implements::enable_async_handler_t<Fx> = 0>
+        rain_fn head(core::text::string_view pattern, Fx &&handler) -> server & {
+            return async_route("HEAD", pattern, utility::forward<Fx>(handler));
+        }
+
+        template <typename Fx, implements::enable_async_handler_t<Fx> = 0>
+        rain_fn put(core::text::string_view pattern, Fx &&handler) -> server & {
+            return async_route("PUT", pattern, utility::forward<Fx>(handler));
+        }
+
+        template <typename Fx, implements::enable_async_handler_t<Fx> = 0>
+        rain_fn patch(core::text::string_view pattern, Fx &&handler) -> server & {
+            return async_route("PATCH", pattern, utility::forward<Fx>(handler));
+        }
+
+        template <typename Fx, implements::enable_async_handler_t<Fx> = 0>
+        rain_fn delete_(core::text::string_view pattern, Fx &&handler) -> server & {
+            return async_route("DELETE", pattern, utility::forward<Fx>(handler));
+        }
+
+        template <typename Fx, implements::enable_async_handler_t<Fx> = 0>
+        rain_fn options(core::text::string_view pattern, Fx &&handler) -> server & {
+            return async_route("OPTIONS", pattern, utility::forward<Fx>(handler));
+        }
+#endif
     private:
         struct state;
-        core::memory::nebula_ptr<state> state_;
+        core::memory::shared_ptr<state> state_;
+        static rain_fn serve_state(core::memory::shared_ptr<state> state_) -> std::error_code;
     };
 }
 #endif

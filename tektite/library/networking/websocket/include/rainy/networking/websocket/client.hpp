@@ -158,7 +158,10 @@ namespace rainy::networking::websocket {
         RAINY_NODISCARD transport_policy negotiated_transport() const noexcept;
 
     private:
+        friend class async_client;
         struct state;
+        rain_fn poll(message &out, bool &received, core::text::string &pong, std::chrono::milliseconds budget) -> std::error_code;
+        rain_fn abort_session() -> void;
         core::memory::nebula_ptr<state> state_;
     };
 }

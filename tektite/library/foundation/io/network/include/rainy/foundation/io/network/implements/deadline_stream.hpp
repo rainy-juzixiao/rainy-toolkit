@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #ifndef RAINY_FOUNDATION_IO_NET_DEADLINE_STREAM_HPP
 #define RAINY_FOUNDATION_IO_NET_DEADLINE_STREAM_HPP
 
@@ -40,6 +55,7 @@ namespace rainy::foundation::io::net::implements {
         void finish_waiting_for_read() noexcept;
         void set_cancel_flag(const core::concurrency::atomic<bool> &cancel) noexcept;
         bool readable() const noexcept;
+        rain_fn wait_readable(deadline limit, const core::concurrency::atomic<bool> &stop) noexcept -> std::error_code;
         bool reusable() const noexcept;
         bool encrypted() const noexcept;
         core::text::string_view negotiated_protocol() const noexcept;
@@ -57,8 +73,9 @@ namespace rainy::foundation::io::net::implements {
         std::error_code check_deadline() const noexcept;
 
         native_socket_t socket_{invalid_socket_value};
+        bool associated_{false};
         void *tls_{nullptr};
-        deadline limit_{deadline::max()};
+        deadline limit_{(deadline::max)()};
         const core::concurrency::atomic<bool> *cancel_{nullptr};
         const core::concurrency::atomic<bool> *stop_while_idle_{nullptr};
         std::chrono::milliseconds read_timeout_{};
@@ -78,6 +95,7 @@ namespace rainy::foundation::io::net::implements {
 
     private:
         native_socket_t socket_{invalid_socket_value};
+        bool associated_{false};
     };
 
     RAINY_TOOLKIT_API std::error_code load_tls_identity(ssl::context &context, const core::text::string &certificate,

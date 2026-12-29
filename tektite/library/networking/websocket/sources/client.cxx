@@ -171,3 +171,19 @@ namespace rainy::networking::websocket {
         return state_ && state_->connection ? core::text::string_view{state_->connection->selected} : core::text::string_view{};
     }
 }
+
+namespace rainy::networking::websocket {
+
+    rain_fn client::poll(message &out, bool &received, core::text::string &pong, std::chrono::milliseconds budget) -> std::error_code {
+        return state_->connection->poll(out, received, pong, budget);
+    }
+
+    rain_fn client::abort_session() -> void {
+        if (state_->connection) {
+            state_->connection->discard();
+        }
+        if (state_->h2) {
+            state_->h2->stop();
+        }
+    }
+}

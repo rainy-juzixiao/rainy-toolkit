@@ -15,6 +15,10 @@
  */
 #ifndef RAINY_NETWORKING_WEBSOCKET_HPP
 #define RAINY_NETWORKING_WEBSOCKET_HPP
+#include <rainy/core/platform.hpp>
 #include <rainy/networking/websocket/client.hpp>
+#if RAINY_HAS_CXX20
+#include <rainy/networking/websocket/async_client.hpp>
+#endif
 #include <rainy/networking/websocket/server.hpp>
 #endif

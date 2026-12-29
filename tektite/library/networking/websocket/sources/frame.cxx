@@ -79,45 +79,89 @@ namespace rainy::networking::websocket::implements {
         return bytes;
     }
 
-    std::error_code read_frame(message_channel &wire, core::text::string &pending,
-                               frame &value, bool expect_mask, bool fragmented, std::size_t remaining) {
-        char header[2];
-        if (const auto error = read_exact(wire, pending, header, sizeof(header))) {
+    namespace {
+
+        rain_fn parse_header(const char *header, bool expect_mask, bool fragmented, opcode &code, bool &final) -> std::error_code {
+            const auto first = static_cast<unsigned char>(header[0]);
+            const auto second = static_cast<unsigned char>(header[1]);
+            code = static_cast<opcode>(first & 0xf);
+            final = (first & 0x80) != 0;
+            const bool masked = (second & 0x80) != 0;
+            const auto marker = second & 0x7f;
+            if ((first & 0x70) != 0 || masked != expect_mask || !known_opcode(code) ||
+                (control(code) ? (!final || marker > 125) : ((code == opcode::continuation) != fragmented))) {
+                return std::make_error_code(std::errc::protocol_error);
+            }
+
+            return {};
+        }
+
+        rain_fn payload_length(const char *header, unsigned width) -> std::uint64_t {
+            if (!width) {
+                return static_cast<unsigned char>(header[1]) & 0x7f;
+            }
+            std::uint64_t length = 0;
+            for (unsigned i = 0; i < width; ++i) {
+                length = (length << 8) | static_cast<unsigned char>(header[2 + i]);
+            }
+            return length;
+        }
+
+        rain_fn extra_bytes(const char *header) -> unsigned {
+            auto marker = header[1] & 0x7f;
+            return marker == 127 ? 8u : marker == 126 ? 2u : 0u;
+        }
+
+        rain_fn check_length(std::uint64_t length, unsigned width, opcode code, std::size_t remaining) -> std::error_code {
+            if ((width == 8 && (length < 65536 || (length >> 63) != 0)) || (width == 2 && length < 126)) {
+                return std::make_error_code(std::errc::protocol_error);
+            }
+            if (!control(code) && (length > remaining || length > core::text::string::max_size())) {
+                return std::make_error_code(std::errc::message_size);
+            }
+            return {};
+        }
+    }
+
+    rain_fn client_frame_ready(core::text::string_view pending, bool fragmented, std::size_t remaining) -> bool {
+        if (pending.size() < 2) {
+            return false;
+        }
+        opcode code;
+        bool final;
+        if (parse_header(pending.data(), false, fragmented, code, final)) {
+            return true;
+        }
+        auto width = extra_bytes(pending.data());
+        if (pending.size() < 2 + width) {
+            return false;
+        }
+        auto length = payload_length(pending.data(), width);
+        return check_length(length, width, code, remaining) || pending.size() - 2 - width >= length;
+    }
+
+    rain_fn read_frame(message_channel &wire, core::text::string &pending, frame &value, bool expect_mask, bool fragmented,
+                       std::size_t remaining) -> std::error_code {
+        char header[10];
+        if (const auto error = read_exact(wire, pending, header, 2)) {
             return error;
         }
-        const auto first = static_cast<unsigned char>(header[0]);
-        const auto second = static_cast<unsigned char>(header[1]);
-        const auto code = static_cast<opcode>(first & 0xf);
-        const bool final = (first & 0x80) != 0;
-        const bool masked = (second & 0x80) != 0;
-        const auto marker = second & 0x7f;
-        if ((first & 0x70) != 0 || masked != expect_mask || !known_opcode(code) ||
-            (control(code) ? (!final || marker > 125) : ((code == opcode::continuation) != fragmented))) {
-            return std::make_error_code(std::errc::protocol_error);
+        opcode code;
+        bool final;
+        if (auto ec = parse_header(header, expect_mask, fragmented, code, final)) {
+            return ec;
         }
-
-        std::uint64_t length = marker;
-        if (marker >= 126) {
-            unsigned char extra[8];
-            const auto width = marker == 126 ? 2u : 8u;
-            if (const auto error = read_exact(wire, pending, reinterpret_cast<char *>(extra), width)) {
-                return error;
-            }
-            if (width == 8 && (extra[0] & 0x80) != 0) {
-                return std::make_error_code(std::errc::protocol_error);
-            }
-            length = 0;
-            for (unsigned i = 0; i < width; ++i) {
-                length = (length << 8) | extra[i];
-            }
-            if (length < (width == 2 ? 126u : 65536u)) {
-                return std::make_error_code(std::errc::protocol_error);
+        const bool masked = expect_mask;
+        auto width = extra_bytes(header);
+        if (width) {
+            if (auto ec = read_exact(wire, pending, header + 2, width)) {
+                return ec;
             }
         }
-        if (!control(code) && (length > remaining || length > core::text::string::max_size())) {
-            return std::make_error_code(std::errc::message_size);
+        const auto length = payload_length(header, width);
+        if (auto ec = check_length(length, width, code, remaining)) {
+            return ec;
         }
-
         char key[4];
         if (masked) {
             if (const auto error = read_exact(wire, pending, key, sizeof(key))) {

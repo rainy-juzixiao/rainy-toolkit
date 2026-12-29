@@ -17,8 +17,9 @@
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/http2/connection.hpp>
-#include <rainy/networking/http/implements/url_parts.hpp>
 #include <rainy/networking/http/implements/proxy_env.hpp>
+#include <rainy/networking/http/implements/reactor.hpp>
+#include <rainy/networking/http/implements/url_parts.hpp>
 
 namespace rainy::networking::http::http2 {
     namespace {
@@ -26,7 +27,19 @@ namespace rainy::networking::http::http2 {
             connection_driver(core::memory::nebula_ptr<http1::connection> socket, const client_options &options) :
                 wire(utility::move(socket)), session(true, 65536, options.max_response_body_size, options.timeout) {
                 worker.start([this] {
-                    session.run(*wire);
+                    // The connection outlives the request that dialled it and
+                    // can subsequently serve both sync and async streams.
+                    try {
+                        implements::reactor loop;
+                        loop.start([this] { session.run(*wire); });
+                        while (!loop.empty()) {
+                            loop.advance();
+                        }
+                    } catch (const std::system_error &failure) {
+                        session.fail_start(failure.code());
+                    } catch (...) {
+                        session.fail_start(std::make_error_code(std::errc::not_enough_memory));
+                    }
                     wire->close();
                 });
             }
@@ -209,9 +222,7 @@ namespace rainy::networking::http::http2 {
                 {
                     foundation::concurrency::unique_lock lock(origin.mutex);
                     const auto ready = [&] { return !origin.connecting; };
-                    if (limit == implements::deadline::max()) {
-                        origin.changed.wait(lock, ready);
-                    } else if (!origin.changed.wait_until(lock, limit, ready)) {
+                    if (!implements::wait_ready(lock, origin.changed, limit, ready)) {
                         error = std::make_error_code(std::errc::timed_out);
                         return {};
                     }

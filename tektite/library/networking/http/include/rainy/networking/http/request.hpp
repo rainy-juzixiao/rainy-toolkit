@@ -15,12 +15,13 @@
  */
 #ifndef RAINY_NETWORKING_HTTP_REQUEST_HPP
 #define RAINY_NETWORKING_HTTP_REQUEST_HPP
-#include <rainy/core/memory/shared_ptr.hpp>
-#include <rainy/networking/http/body.hpp>
-#include <rainy/networking/http/result.hpp>
 #include <rainy/core/container/optional.hpp>
+#include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/core/text/string_view.hpp>
+#include <rainy/networking/http/body.hpp>
+#include <rainy/networking/http/fields.hpp>
 #include <rainy/networking/http/message.hpp>
+#include <rainy/networking/http/result.hpp>
 
 namespace rainy::networking::http {
     /**
@@ -418,6 +419,18 @@ namespace rainy::networking::http {
          * @brief 返回指定的路径参数，缺失时返回空视图。
          */
         RAINY_NODISCARD core::text::string_view path_param(core::text::string_view name) const noexcept;
+
+        rain_fn query_param(core::text::string_view name) const -> core::container::optional<string_type>;
+        rain_fn query_params(core::text::string_view name) const -> parameter_values;
+        rain_fn has_query_param(core::text::string_view name) const -> bool;
+        rain_fn cookie(core::text::string_view name) const -> core::container::optional<string_type>;
+        rain_fn cookie(core::text::string_view name, core::text::string_view value) -> request &;
+        rain_fn form(const header_fields &fields) -> request &;
+        rain_fn multipart(const form_parts &parts, core::text::string_view boundary) -> request &;
+        rain_fn form_param(core::text::string_view name) const -> core::container::optional<string_type>;
+        rain_fn form_params(core::text::string_view name) const -> parameter_values;
+        rain_fn file(core::text::string_view name) const -> core::container::optional<form_part>;
+        rain_fn parts(std::error_code &error) const -> form_parts;
 
     private:
         friend struct implements::body_access;

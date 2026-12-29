@@ -282,3 +282,66 @@ namespace rainy::networking::websocket::implements {
         return operation_result(error == std::errc::operation_canceled && !stop_->load() ? std::error_code{} : error);
     }
 }
+
+namespace rainy::networking::websocket::implements {
+    // Read at most one frame per pass. A quiet socket must not stall pending sends.
+    rain_fn session::poll(message &out, bool &received, core::text::string &pong, std::chrono::milliseconds budget)
+        -> std::error_code {
+        foundation::concurrency::unique_lock lock(operation_mutex_);
+        if (!is_open()) {
+            return closed_error();
+        }
+        const auto remaining = limit_ - partial_.data.size();
+        if (!client_frame_ready(pending_, fragmented_, remaining)) {
+            if (foundation::io::net::implements::clock::now() >= frame_limit_) {
+                return fail(std::make_error_code(std::errc::timed_out), frame_limit_, false);
+            }
+            char buffer[4096];
+            std::error_code ec;
+            channel_->set_deadline(after(std::chrono::milliseconds{10}));
+            const auto n = channel_->read_some({buffer, sizeof(buffer)}, ec);
+            if (ec == std::errc::timed_out) {
+                return {};
+            }
+            if (ec || !n) {
+                return fail(ec ? ec : channel_->end_of_input(), after(timeout_), false);
+            }
+            if (frame_limit_ == (deadline::max)()) {
+                frame_limit_ = after(timeout_);
+            }
+            pending_.append(buffer, n);
+            if (!client_frame_ready(pending_, fragmented_, remaining)) {
+                return {};
+            }
+        }
+        frame_limit_ = (deadline::max)();
+        const auto limit = after((core::algorithm::min)(timeout_, budget));
+        channel_->set_deadline(limit);
+        frame value;
+        if (auto ec = read_frame(*channel_, pending_, value, false, fragmented_, limit_ - partial_.data.size())) {
+            return fail(ec, limit, false);
+        }
+        if (control(value.code)) {
+            if (value.code == opcode::pong) {
+                pong = value.payload;
+            }
+            return handle_control(value, limit, false);
+        }
+        if (!fragmented_) {
+            partial_.type = value.code == opcode::text ? message_type::text : message_type::binary;
+            partial_.data = utility::move(value.payload);
+        } else {
+            partial_.data += value.payload;
+        }
+        fragmented_ = !value.final;
+        if (!fragmented_) {
+            if (partial_.type == message_type::text && !valid_utf8(partial_.data)) {
+                return fail(std::make_error_code(std::errc::illegal_byte_sequence), limit, false);
+            }
+            out = utility::move(partial_);
+            partial_ = {};
+            received = true;
+        }
+        return {};
+    }
+}

@@ -1,15 +1,32 @@
+/*
+ * Copyright 2026 rainy-juzixiao
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 #include <rainy/core/platform.hpp>
 #include <rainy/core/text/charconv.hpp>
 #include <rainy/foundation/io/network/implements/deadline_stream.hpp>
+#include <rainy/foundation/io/network/implements/wait_hook.hpp>
 
 #include <cerrno>
 #include <climits>
 #include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
-#include <rainy/foundation/concurrency/thread.hpp>
+#include <rainy/foundation/concurrency/pool.hpp>
 
 #if RAINY_USING_WINDOWS
+#include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
@@ -28,7 +45,26 @@
 #include <openssl/x509v3.h>
 #endif
 
+#include <rainy/foundation/io/network/implements/native_completion.hpp>
+
 namespace rainy::foundation::io::net::implements {
+    namespace {
+        thread_local wait_hook current_wait = nullptr;
+#if RAINY_USING_WINDOWS
+        thread_local native_wake current_native_wake = nullptr;
+#endif
+    }
+
+    rain_fn exchange_wait_hook(wait_hook next) noexcept -> wait_hook {
+        return utility::exchange(current_wait, next);
+    }
+
+#if RAINY_USING_WINDOWS
+    rain_fn exchange_native_wake(native_wake next) noexcept -> native_wake {
+        return utility::exchange(current_native_wake, next);
+    }
+#endif
+
     namespace {
 
 #if RAINY_USING_WINDOWS
@@ -51,20 +87,54 @@ namespace rainy::foundation::io::net::implements {
 #endif
         }
 
-        std::error_code socket_error() noexcept {
+        rain_fn socket_error_from(int code) noexcept -> std::error_code {
 #if RAINY_USING_WINDOWS
-            switch (const int code = WSAGetLastError(); code) {
+            switch (code) {
                 case WSAEWOULDBLOCK:
                     return std::make_error_code(std::errc::operation_would_block);
                 case WSAEINPROGRESS:
                     return std::make_error_code(std::errc::operation_in_progress);
                 case WSAEINTR:
                     return std::make_error_code(std::errc::interrupted);
+                case WSAECONNREFUSED:
+                    return std::make_error_code(std::errc::connection_refused);
+                case WSAECONNRESET:
+                    return std::make_error_code(std::errc::connection_reset);
+                case WSAECONNABORTED:
+                    return std::make_error_code(std::errc::connection_aborted);
+                case WSAETIMEDOUT:
+                    return std::make_error_code(std::errc::timed_out);
+                case WSAENOTCONN:
+                    return std::make_error_code(std::errc::not_connected);
+                case WSAEHOSTUNREACH:
+                    return std::make_error_code(std::errc::host_unreachable);
+                case WSAENETUNREACH:
+                    return std::make_error_code(std::errc::network_unreachable);
+                case ERROR_CONNECTION_REFUSED:
+                    return std::make_error_code(std::errc::connection_refused);
+                case ERROR_CONNECTION_ABORTED:
+                    return std::make_error_code(std::errc::connection_aborted);
+                case ERROR_NETWORK_UNREACHABLE:
+                    return std::make_error_code(std::errc::network_unreachable);
+                case ERROR_HOST_UNREACHABLE:
+                    return std::make_error_code(std::errc::host_unreachable);
+                case ERROR_TIMEOUT:
+                    return std::make_error_code(std::errc::timed_out);
+                case ERROR_OPERATION_ABORTED:
+                    return std::make_error_code(std::errc::operation_canceled);
                 default:
                     return {code, std::system_category()};
             }
 #else
-            return {errno, std::generic_category()};
+            return {code, std::generic_category()};
+#endif
+        }
+
+        rain_fn socket_error() noexcept -> std::error_code {
+#if RAINY_USING_WINDOWS
+            return socket_error_from(WSAGetLastError());
+#else
+            return socket_error_from(errno);
 #endif
         }
 
@@ -117,14 +187,65 @@ namespace rainy::foundation::io::net::implements {
             return {};
         }
 
-        std::error_code wait_socket(native_socket_t socket, short events, deadline limit,
-                                    const core::concurrency::atomic<bool> *cancel) noexcept {
+        rain_fn run_native(native_socket_t socket, native_action action, void *data, int size, deadline limit,
+                           const core::concurrency::atomic<bool> *cancel, bool &associated, int &result,
+                           std::error_code &error) noexcept -> bool {
+            native_request op;
+#if RAINY_USING_WINDOWS
+            op.owner_wake = current_native_wake;
+#endif
+            if (!current_wait || !begin_native(op, socket, action, data, size, associated)) {
+                return false;
+            }
+            error.clear();
+            bool cancelling = false;
+            while (!op.done.load()) {
+                current_wait(invalid_socket_value, 0, cancelling ? (deadline::max)() : limit, cancelling ? nullptr : cancel, &op.done);
+                if (!op.done.load() && !cancelling && (error = check(limit, cancel))) {
+                    cancelling = cancel_native(op, socket);
+                }
+            }
+#if RAINY_USING_WINDOWS
+            result = op.consume();
+#else
+            result = op.result;
+#endif
+            // A successful transfer can win a cancellation race. Report the
+            // bytes already consumed so a retry cannot lose or duplicate them.
+            if (result > 0 && (action == native_action::read || action == native_action::write)) {
+                error.clear();
+            }
+            if (!error && result < 0) {
+#if RAINY_USING_WINDOWS
+                error = socket_error_from(-result);
+#else
+                if (result == -EINVAL || result == -EOPNOTSUPP || result == -ENOSYS) {
+                    return false;
+                }
+                error = {-result, std::generic_category()};
+#endif
+            }
+            return true;
+        }
+
+        rain_fn wait_socket(native_socket_t socket, short events, deadline limit, const core::concurrency::atomic<bool> *cancel,
+                            bool *associated = nullptr) noexcept -> std::error_code {
             for (;;) {
                 if (auto error = check(limit, cancel)) {
                     return error;
                 }
+                if (current_wait) {
+                    int result = 0;
+                    std::error_code error;
+                    if (associated &&
+                        run_native(socket, native_action::ready, nullptr, events, limit, cancel, *associated, result, error)) {
+                        return error ? error : check(limit, cancel);
+                    }
+                    current_wait(socket, events, limit, cancel, nullptr);
+                    return check(limit, cancel);
+                }
                 auto timeout = limit == (deadline::max)() ? std::chrono::milliseconds(INT_MAX)
-                                                        : std::chrono::ceil<std::chrono::milliseconds>(limit - clock::now());
+                                                          : std::chrono::ceil<std::chrono::milliseconds>(limit - clock::now());
                 timeout =
                     (core::algorithm::min) (timeout, cancel ? std::chrono::milliseconds{20} : std::chrono::milliseconds(INT_MAX));
                 poll_fd fd{socket, events, 0};
@@ -142,7 +263,49 @@ namespace rainy::foundation::io::net::implements {
             }
         }
 
-        using address_list = core::memory::nebula_ptr<addrinfo, decltype([](addrinfo *list) { freeaddrinfo(list); })>;
+#if RAINY_USING_WINDOWS
+        rain_fn wait_connect(native_socket_t socket, deadline limit, const core::concurrency::atomic<bool> *cancel) noexcept
+            -> std::error_code {
+            for (;;) {
+                if (auto error = check(limit, cancel)) {
+                    return error;
+                }
+                auto timeout = limit == (deadline::max)() ? std::chrono::milliseconds{INT_MAX}
+                                                          : std::chrono::ceil<std::chrono::milliseconds>(limit - clock::now());
+                timeout = (core::algorithm::min)(timeout, cancel ? std::chrono::milliseconds{20} : std::chrono::milliseconds{INT_MAX});
+                timeout = (core::algorithm::max)(timeout, std::chrono::milliseconds{0});
+                timeval wait_time{};
+                wait_time.tv_sec = static_cast<long>(std::chrono::duration_cast<std::chrono::seconds>(timeout).count());
+                wait_time.tv_usec = static_cast<long>(
+                    std::chrono::duration_cast<std::chrono::microseconds>(timeout % std::chrono::seconds{1}).count());
+                fd_set writable, failed;
+                FD_ZERO(&writable);
+                FD_ZERO(&failed);
+                FD_SET(socket, &writable);
+                FD_SET(socket, &failed);
+                const int result = ::select(0, nullptr, &writable, &failed, &wait_time);
+                if (result > 0) {
+                    return check(limit, cancel);
+                }
+                if (result == 0) {
+                    continue;
+                }
+                const auto error = socket_error();
+                if (error != std::errc::interrupted) {
+                    return error;
+                }
+            }
+        }
+#endif
+
+        struct address_deleter {
+
+            rain_fn operator()(addrinfo *list) const noexcept -> void {
+                freeaddrinfo(list);
+            }
+        };
+
+        using address_list = core::memory::nebula_ptr<addrinfo, address_deleter>;
 
         address_list resolve(const core::text::string &host, std::uint16_t port, int flags) {
             addrinfo hints{};
@@ -163,72 +326,107 @@ namespace rainy::foundation::io::net::implements {
         struct lookup {
             foundation::concurrency::mutex mutex;
             foundation::concurrency::condition_variable ready;
-            address_list addresses;
-            bool done{false};
+            std::error_code error;
+            core::concurrency::atomic<bool> done{false};
         };
 
-        address_list resolve_until(const core::text::string &host, std::uint16_t port, deadline limit, std::error_code &error) {
+    }
+
+    rain_fn run_resolver_job(functional::move_only_delegate<void()> job, deadline limit, const core::concurrency::atomic<bool> *cancel)
+        -> std::error_code {
+        if (auto error = check(limit, cancel)) {
+            return error;
+        }
+
+        // Bound both queued and running lookups. getaddrinfo cannot be
+        // interrupted portably, so only the worker owns its late result.
+        struct resolver_workers {
+            foundation::concurrency::blocking_actor_pool pool{4, 4};
+
+            ~resolver_workers() {
+                pool.join();
+            }
+        };
+        static resolver_workers workers;
+        static core::concurrency::atomic<unsigned int> outstanding{0};
+        if (outstanding.fetch_add(1) >= 32) {
+            outstanding.fetch_sub(1);
+            return std::make_error_code(std::errc::resource_unavailable_try_again);
+        }
+
+        bool started = false;
+        try {
+            auto state = core::memory::make_shared<lookup>();
+            workers.pool.submit([state, job = utility::move(job), limit]() mutable {
+                std::error_code error;
+                try {
+                    if (clock::now() < limit) {
+                        job();
+                    }
+                } catch (const std::system_error &failure) {
+                    error = failure.code();
+                } catch (...) {
+                    error = std::make_error_code(std::errc::io_error);
+                }
+                {
+                    foundation::concurrency::unique_lock lock(state->mutex);
+                    state->error = error;
+                    // Publish the freed capacity before waiters can observe completion.
+                    outstanding.fetch_sub(1);
+                    state->done.store(true);
+                }
+                state->ready.notify_one();
+            });
+            started = true;
+            foundation::concurrency::unique_lock lock(state->mutex);
+            const auto finished = [&] { return state->done.load(); };
+            while (!finished() && !check(limit, cancel)) {
+                if (current_wait) {
+                    lock.unlock();
+                    current_wait(invalid_socket_value, 0, limit, cancel, &state->done);
+                    lock.lock();
+                } else if (cancel) {
+                    // A flag has no condition variable of its own. Use the socket wait cadence.
+                    const auto wake = (core::algorithm::min)(limit, clock::now() + std::chrono::milliseconds{20});
+                    state->ready.wait_until(lock, wake, finished);
+                } else if (limit == (deadline::max)()) {
+                    state->ready.wait(lock, finished);
+                } else {
+                    state->ready.wait_until(lock, limit, finished);
+                }
+            }
+            if (auto error = check(limit, cancel)) {
+                return error;
+            }
+            return state->error;
+        } catch (const std::system_error &failure) {
+            if (!started) {
+                outstanding.fetch_sub(1);
+            }
+            return failure.code();
+        } catch (...) {
+            if (!started) {
+                outstanding.fetch_sub(1);
+            }
+            throw;
+        }
+    }
+
+    namespace {
+        rain_fn resolve_until(const core::text::string &host, std::uint16_t port, deadline limit,
+                              const core::concurrency::atomic<bool> *cancel, std::error_code &error) -> address_list {
             if (auto addresses = resolve(host, port, AI_NUMERICHOST)) {
                 return addresses;
             }
-            if ((error = check(limit, nullptr))) {
+            auto result = core::memory::make_shared<address_list>();
+            error = run_resolver_job([result, host, port] { *result = resolve(host, port, 0); }, limit, cancel);
+            if (error) {
                 return {};
             }
-
-            // A system resolver call can outlive the caller. Limit outstanding calls and give
-            // each worker its own state so a timed-out caller can return immediately.
-            static core::concurrency::atomic<unsigned int> outstanding{0};
-            if (outstanding.fetch_add(1) >= 32) {
-                outstanding.fetch_sub(1);
-                error = std::make_error_code(std::errc::resource_unavailable_try_again);
-                return {};
+            if (!*result) {
+                error = std::make_error_code(std::errc::host_unreachable);
             }
-
-            bool started = false;
-            try {
-                auto state = core::memory::make_shared<lookup>();
-                foundation::concurrency::thread worker(foundation::concurrency::thread::policy::auto_detach, [state, host, port] {
-                    address_list addresses;
-                    try {
-                        addresses = resolve(host, port, 0);
-                    } catch (...) {
-                    }
-                    {
-                        foundation::concurrency::unique_lock lock(state->mutex);
-                        state->addresses = utility::move(addresses);
-                        state->done = true;
-                    }
-                    state->ready.notify_one();
-                    outstanding.fetch_sub(1);
-                });
-                started = true;
-                foundation::concurrency::unique_lock lock(state->mutex);
-                if (limit == (deadline::max)()) {
-                    state->ready.wait(lock, [&] { return state->done; });
-                } else if (!state->ready.wait_until(lock, limit, [&] { return state->done; })) {
-                    lock.unlock();
-                    worker.detach();
-                    error = std::make_error_code(std::errc::timed_out);
-                    return {};
-                }
-                lock.unlock();
-                worker.join();
-                if (!state->addresses) {
-                    error = std::make_error_code(std::errc::host_unreachable);
-                }
-                return utility::move(state->addresses);
-            } catch (const std::system_error &failure) {
-                if (!started) {
-                    outstanding.fetch_sub(1);
-                }
-                error = failure.code();
-                return {};
-            } catch (...) {
-                if (!started) {
-                    outstanding.fetch_sub(1);
-                }
-                throw;
-            }
+            return utility::move(*result);
         }
 
 #if RAINY_HAS_OPENSSL
@@ -268,10 +466,10 @@ namespace rainy::foundation::io::net::implements {
 #endif
         };
 
-        std::error_code wait_tls(native_socket_t socket, int status, deadline limit,
-                                 const core::concurrency::atomic<bool> *cancel) noexcept {
+        rain_fn wait_tls(native_socket_t socket, int status, deadline limit, const core::concurrency::atomic<bool> *cancel,
+                         bool &associated) noexcept -> std::error_code {
             if (status == SSL_ERROR_WANT_READ || status == SSL_ERROR_WANT_WRITE) {
-                return wait_socket(socket, status == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT, limit, cancel);
+                return wait_socket(socket, status == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT, limit, cancel, &associated);
             }
             return make_error_code(transport_error::tls_failure);
         }
@@ -371,6 +569,15 @@ namespace rainy::foundation::io::net::implements {
         return {};
     }
 
+    rain_fn deadline_stream::wait_readable(deadline limit, const core::concurrency::atomic<bool> &stop) noexcept -> std::error_code {
+#if RAINY_HAS_OPENSSL
+        if (tls_ && SSL_pending(static_cast<SSL *>(tls_)) > 0) {
+            return check(limit, &stop);
+        }
+#endif
+        return wait_socket(socket_, POLLIN, limit, &stop, &associated_);
+    }
+
     bool deadline_stream::readable() const noexcept {
 #if RAINY_HAS_OPENSSL
         if (tls_ && SSL_pending(static_cast<SSL *>(tls_)) > 0) {
@@ -437,6 +644,7 @@ namespace rainy::foundation::io::net::implements {
 #else
         static_cast<void>(notify_peer);
 #endif
+        associated_ = false;
         close_socket(utility::exchange(socket_, invalid_socket_value));
     }
 
@@ -448,7 +656,7 @@ namespace rainy::foundation::io::net::implements {
             return error;
         }
         std::error_code error;
-        auto addresses = resolve_until(host, port, limit_, error);
+        auto addresses = resolve_until(host, port, limit_, cancel_, error);
         for (auto *candidate = addresses.get(); candidate; candidate = candidate->ai_next) {
             if ((error = check_deadline())) {
                 return error;
@@ -458,24 +666,48 @@ namespace rainy::foundation::io::net::implements {
                 continue;
             }
             if (set_nonblocking(socket_)) {
-                if (::connect(socket_, candidate->ai_addr, static_cast<socket_length>(candidate->ai_addrlen)) == 0) {
+                auto attempt_limit = limit_;
+#if RAINY_USING_WINDOWS
+                if (candidate->ai_next) {
+                    attempt_limit = (core::algorithm::min)(limit_, clock::now() + std::chrono::milliseconds{250});
+                }
+#endif
+                int result = 0;
+                const bool native =
+                    run_native(socket_, native_action::connect, candidate->ai_addr, static_cast<int>(candidate->ai_addrlen),
+                               attempt_limit, cancel_, associated_, result, error);
+                if (!native) {
+                    error = ::connect(socket_, candidate->ai_addr, static_cast<socket_length>(candidate->ai_addrlen)) == 0
+                                ? std::error_code{}
+                                : socket_error();
+                }
+                if (!error) {
+#if RAINY_USING_WINDOWS
+                    if (native && setsockopt(socket_, SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, nullptr, 0) != 0) {
+                        error = socket_error();
+                        close();
+                        continue;
+                    }
+#endif
                     return check_deadline();
                 }
-                if (retryable(socket_error())) {
+                if (retryable(error)) {
 #if RAINY_USING_WINDOWS
-                    // Leave time to try the next resolved address when an IPv6 connection never becomes ready.
-                    const auto attempt_limit = candidate->ai_next
-                                                   ? (core::algorithm::min)(limit_, clock::now() + std::chrono::milliseconds{250})
-                                                   : limit_;
-                    error = wait_socket(socket_, POLLOUT, attempt_limit, cancel_);
+                    auto wait_error = wait_connect(socket_, attempt_limit, cancel_);
 #else
-                    error = wait_socket(socket_, POLLOUT, limit_, cancel_);
+                    auto wait_error = wait_socket(socket_, POLLOUT, attempt_limit, cancel_, &associated_);
 #endif
                     int status = 0;
                     socket_length size = sizeof(status);
-                    if (!error && getsockopt(socket_, SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&status), &size) == 0 &&
-                        status == 0) {
+                    const int queried = getsockopt(socket_, SOL_SOCKET, SO_ERROR, reinterpret_cast<char *>(&status), &size);
+                    if (queried == 0 && status != 0) {
+                        error = socket_error_from(status);
+                    } else if (wait_error) {
+                        error = wait_error;
+                    } else if (queried == 0) {
                         return {};
+                    } else {
+                        error = socket_error();
                     }
                 }
             }
@@ -532,7 +764,7 @@ namespace rainy::foundation::io::net::implements {
                 }
                 return check_deadline();
             }
-            if (const auto error = wait_tls(socket_, SSL_get_error(session, status), limit_, cancel_)) {
+            if (const auto error = wait_tls(socket_, SSL_get_error(session, status), limit_, cancel_, associated_)) {
                 return error;
             }
         }
@@ -564,7 +796,7 @@ namespace rainy::foundation::io::net::implements {
                 if (!write && status == SSL_ERROR_ZERO_RETURN) {
                     return 0;
                 }
-                if ((error = wait_tls(socket_, status, limit_, stop_while_idle_ ? stop_while_idle_ : cancel_))) {
+                if ((error = wait_tls(socket_, status, limit_, stop_while_idle_ ? stop_while_idle_ : cancel_, associated_))) {
                     return 0;
                 }
                 continue;
@@ -575,16 +807,21 @@ namespace rainy::foundation::io::net::implements {
 #else
             constexpr int send_flags = 0;
 #endif
-            const auto result = write ? ::send(socket_, static_cast<const char *>(buffer), count, send_flags)
-                                      : ::recv(socket_, static_cast<char *>(buffer), count, 0);
-            if (result >= 0) {
+            int result = 0;
+            if (!run_native(socket_, write ? native_action::write : native_action::read, buffer, count, limit_,
+                            stop_while_idle_ ? stop_while_idle_ : cancel_, associated_, result, error)) {
+                result = static_cast<int>(write ? ::send(socket_, static_cast<const char *>(buffer), count, send_flags)
+                                                : ::recv(socket_, static_cast<char *>(buffer), count, 0));
+                error = result < 0 ? socket_error() : std::error_code{};
+            }
+            if (!error) {
                 return static_cast<io_count>(result);
             }
-            error = socket_error();
             if (!retryable(error)) {
                 return 0;
             }
-            if ((error = wait_socket(socket_, write ? POLLOUT : POLLIN, limit_, stop_while_idle_ ? stop_while_idle_ : cancel_))) {
+            if ((error = wait_socket(socket_, write ? POLLOUT : POLLIN, limit_, stop_while_idle_ ? stop_while_idle_ : cancel_,
+                                     &associated_))) {
                 return 0;
             }
         }
@@ -611,6 +848,7 @@ namespace rainy::foundation::io::net::implements {
     }
 
     void deadline_listener::close() noexcept {
+        associated_ = false;
         close_socket(utility::exchange(socket_, invalid_socket_value));
     }
 
@@ -660,10 +898,47 @@ namespace rainy::foundation::io::net::implements {
 
     std::error_code deadline_listener::accept(deadline_stream &stream, const core::concurrency::atomic<bool> &stop, deadline limit) {
         for (;;) {
-            if (const auto error = wait_socket(socket_, POLLIN, limit, &stop)) {
+            if (auto error = check(limit, &stop)) {
                 return error;
             }
-            const auto socket = ::accept(socket_, nullptr, nullptr);
+            native_socket_t socket = invalid_socket_value;
+            int result = -1;
+            std::error_code native_error;
+#if RAINY_USING_WINDOWS
+            accept_buffer target;
+            void *buffer = &target;
+#else
+            void *buffer = nullptr;
+#endif
+            if (run_native(socket_, native_action::accept, buffer, 0, limit, &stop, associated_, result, native_error)) {
+#if RAINY_USING_WINDOWS
+                socket = target.socket;
+                if (!native_error && setsockopt(socket, SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT, reinterpret_cast<const char *>(&socket_),
+                                                sizeof(socket_)) != 0) {
+                    native_error = socket_error();
+                }
+#else
+                if (result >= 0) {
+                    socket = result;
+                }
+#endif
+                if (native_error) {
+                    close_socket(socket);
+                    if (native_error == std::errc::connection_aborted) {
+                        continue;
+                    }
+                    if (!retryable(native_error)) {
+                        return native_error;
+                    }
+                    socket = invalid_socket_value;
+                }
+            }
+            if (socket == invalid_socket_value) {
+                if (const auto error = wait_socket(socket_, POLLIN, limit, &stop)) {
+                    return error;
+                }
+                socket = ::accept(socket_, nullptr, nullptr);
+            }
             if (socket != invalid_socket_value) {
                 if (!set_nonblocking(socket)) {
                     const auto error = socket_error();

@@ -24,16 +24,16 @@
 #include <rainy/networking/websocket/implements/sha1.hpp>
 
 namespace rainy::networking::websocket::test {
-    template <typename... Args>
-    std::error_code read_frame(http::http1::connection &wire, Args &&...args) {
+    template <typename... Ty>
+    rain_fn read_frame(http::http1::connection &wire, Ty &&...args) -> std::error_code {
         implements::h1_transport channel(wire);
-        return implements::read_frame(channel, utility::forward<Args>(args)...);
+        return implements::read_frame(channel, utility::forward<Ty>(args)...);
     }
 
-    template <typename... Args>
-    std::error_code write_frame(http::http1::connection &wire, Args &&...args) {
+    template <typename... Ty>
+    rain_fn write_frame(http::http1::connection &wire, Ty &&...args) -> std::error_code {
         implements::h1_transport channel(wire);
-        return implements::write_frame(channel, utility::forward<Args>(args)...);
+        return implements::write_frame(channel, utility::forward<Ty>(args)...);
     }
 
     using foundation::io::net::implements::after;
@@ -92,8 +92,8 @@ namespace rainy::networking::websocket::test {
 
     class raw_server {
     public:
-        template <typename Handler>
-        explicit raw_server(Handler handler) {
+        template <typename Fx>
+        explicit raw_server(Fx handler) {
             foundation::io::net::implements::transport_address address;
             REQUIRE_FALSE(listener_.bind({"127.0.0.1", 0}, address));
             port = address.port;
@@ -556,3 +556,423 @@ TEST_CASE("WebSocket client bounds the wait for a close acknowledgement", "[webs
     fixture.join();
     CHECK_FALSE(fixture.error);
 }
+
+#if RAINY_HAS_CXX20
+TEST_CASE("WebSocket async receive can precede send and survives heartbeat", "[ws-async]") {
+    test::running_server fixture;
+    fixture.start(test::echo);
+    async_options config;
+    config.heartbeat_interval = std::chrono::milliseconds{20};
+    config.pong_timeout = std::chrono::milliseconds{150};
+    async_client agent(config);
+    REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+    auto incoming = agent.async_receive();
+    rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{230});
+    REQUIRE(agent.async_send(message_type::binary, {"a\0b", 3}).get());
+    const auto reply = incoming.get();
+    REQUIRE(reply);
+    CHECK(reply.value.type == message_type::binary);
+    CHECK(reply.value.data == rainy::core::text::string("a\0b", 3));
+    auto pending = agent.async_receive();
+    REQUIRE(agent.async_close().get());
+    CHECK(pending.get().error == std::errc::operation_canceled);
+    CHECK_FALSE(agent.is_open());
+}
+
+TEST_CASE("WebSocket heartbeat requires matching Pong", "[ws-async]") {
+    test::raw_server fixture([](rainy::networking::http::http1::connection &peer) {
+        rainy::networking::http::request request;
+        rainy::core::text::string selected;
+        if (auto ec = implements::accept_upgrade(peer, {}, request, selected)) {
+            return ec;
+        }
+        auto pending = peer.input.release_buffered();
+        implements::frame ping;
+        if (auto ec = test::read_frame(peer, pending, ping, true, false, 125)) {
+            return ec;
+        }
+        if (ping.code != implements::opcode::ping) {
+            return std::make_error_code(std::errc::protocol_error);
+        }
+        auto ec = test::write_frame(peer, implements::opcode::pong, "wrong", false);
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{250});
+        return ec;
+    });
+    async_options options;
+    options.heartbeat_interval = std::chrono::milliseconds{20};
+    options.pong_timeout = std::chrono::milliseconds{80};
+    async_client agent(options);
+    REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+    CHECK(agent.async_receive().get().error == std::errc::timed_out);
+    CHECK_FALSE(agent.is_open());
+    fixture.join();
+    CHECK_FALSE(fixture.error);
+}
+
+TEST_CASE("WebSocket async reconnect retains a waiting receive and explicit close disables retry", "[ws-async]") {
+    rainy::core::concurrency::atomic<int> connections{0};
+    test::running_server fixture;
+    fixture.start([&](std::error_code error, server::connection &connection) {
+        if (!error && ++connections == 1) {
+            static_cast<void>(connection.close(close_code::service_restart, "restart"));
+        } else if (!error) {
+            static_cast<void>(connection.send(message_type::text, "back"));
+            test::echo(error, connection);
+        }
+    });
+    async_options options;
+    options.reconnect_delay = std::chrono::milliseconds{25};
+    options.reconnect_attempts = 2;
+    async_client agent(options);
+    REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+    auto received = agent.async_receive().get();
+    REQUIRE(received);
+    CHECK(received.value.data == "back");
+    REQUIRE(agent.async_close().get());
+    rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{100});
+    CHECK(connections.load() == 2);
+    CHECK_FALSE(agent.is_open());
+}
+
+TEST_CASE("WebSocket destruction cancels even a just queued receive", "[ws-async]") {
+    test::running_server fixture;
+    fixture.start(test::echo);
+    receive_result pending;
+    {
+        async_client agent;
+        REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+        pending = agent.async_receive();
+    }
+    REQUIRE(pending.is_fulfilled());
+    CHECK(pending.get().error == std::errc::operation_canceled);
+}
+
+TEST_CASE("WebSocket async reader assembles extended payloads across reads", "[ws-async]") {
+    test::running_server fixture;
+    fixture.start(test::echo);
+    async_client agent;
+    REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+    for (const auto size: {126u, 65536u}) {
+        rainy::core::text::string data;
+        data.resize(size, 'a');
+        data.back() = 'z';
+        auto reply = agent.async_receive();
+        REQUIRE(agent.async_send(message_type::binary, data).get());
+        auto received = reply.get();
+        REQUIRE(received);
+        CHECK(received.value.data.size() == size);
+        CHECK(received.value.data == data);
+    }
+    REQUIRE(agent.async_close().get());
+}
+
+TEST_CASE("WebSocket async job admission bounds pending work and reserves one close", "[ws-async]") {
+    rainy::core::concurrency::atomic<bool> accepted{false};
+    test::raw_server fixture([&](rainy::networking::http::http1::connection &) {
+        accepted.store(true);
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{700});
+        return std::error_code{};
+    });
+    async_options options;
+    options.connection.handshake_timeout = std::chrono::milliseconds{250};
+    options.pending_job_limit = 2;
+    async_client agent(options);
+    const auto connecting = agent.async_connect(test::url(fixture.port));
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+    while (!accepted.load() && std::chrono::steady_clock::now() < limit) {
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(accepted.load());
+    const auto queued = agent.async_send(message_type::text, "queued");
+    const auto overflow = agent.async_send(message_type::text, "overflow");
+    const auto refused_receive = agent.async_receive();
+    CHECK_FALSE(overflow.is_pending());
+    CHECK(overflow.get().error() == std::errc::resource_unavailable_try_again);
+    CHECK_FALSE(refused_receive.is_pending());
+    CHECK(refused_receive.get().error == std::errc::resource_unavailable_try_again);
+    // Explicit close uses its reserved slot even while ordinary jobs are saturated.
+    const auto closing = agent.async_close();
+    const auto duplicate = agent.async_close();
+    CHECK_FALSE(duplicate.is_pending());
+    CHECK(duplicate.get().error() == std::errc::resource_unavailable_try_again);
+    const auto connected = connecting.get();
+    CHECK(connected.error() == std::errc::timed_out);
+    CHECK(queued.get().error() == std::errc::not_connected);
+    CHECK(closing.get().error() == std::errc::not_connected);
+    fixture.join();
+    CHECK_FALSE(fixture.error);
+}
+
+TEST_CASE("WebSocket async receive admission is bounded and recovers", "[ws-async]") {
+    test::running_server fixture;
+    fixture.start(test::echo);
+    async_options options;
+    options.pending_receive_limit = 2;
+    async_client agent(options);
+    REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+    const auto first = agent.async_receive();
+    const auto second = agent.async_receive();
+    const auto overflow = agent.async_receive();
+    CHECK_FALSE(overflow.is_pending());
+    CHECK(overflow.get().error == std::errc::resource_unavailable_try_again);
+    REQUIRE(agent.async_send(message_type::text, "one").get());
+    auto incoming = first.get();
+    REQUIRE(incoming);
+    CHECK(incoming.value.data == "one");
+    const auto third = agent.async_receive();
+    CHECK(third.is_pending());
+    REQUIRE(agent.async_send(message_type::text, "two").get());
+    incoming = second.get();
+    REQUIRE(incoming);
+    CHECK(incoming.value.data == "two");
+    const auto fourth = agent.async_receive();
+    CHECK(fourth.is_pending());
+    REQUIRE(agent.async_send(message_type::text, "three").get());
+    incoming = third.get();
+    REQUIRE(incoming);
+    CHECK(incoming.value.data == "three");
+    REQUIRE(agent.async_close().get());
+    CHECK(fourth.get().error == std::errc::operation_canceled);
+}
+
+TEST_CASE("WebSocket async zero limits reject new ordinary operations", "[ws-async]") {
+    async_options options;
+    options.pending_job_limit = 0;
+    options.pending_receive_limit = 0;
+    async_client agent(options);
+    const auto connecting = agent.async_connect("ws://127.0.0.1:1/");
+    const auto sending = agent.async_send(message_type::text, "blocked");
+    const auto incoming = agent.async_receive();
+    CHECK_FALSE(connecting.is_pending());
+    CHECK(connecting.get().error() == std::errc::resource_unavailable_try_again);
+    CHECK_FALSE(sending.is_pending());
+    CHECK(sending.get().error() == std::errc::resource_unavailable_try_again);
+    CHECK_FALSE(incoming.is_pending());
+    CHECK(incoming.get().error == std::errc::resource_unavailable_try_again);
+    // The reserved close path remains usable even when the ordinary job limit is zero.
+    CHECK(agent.async_close().get().error() == std::errc::not_connected);
+}
+
+TEST_CASE("WebSocket async explicit close cancels a pending reconnect", "[ws-async]") {
+    rainy::core::concurrency::atomic<int> connections{0};
+    test::running_server fixture;
+    fixture.start([&](std::error_code error, server::connection &connection) {
+        if (!error && ++connections == 1) {
+            static_cast<void>(connection.close(close_code::service_restart, "restart"));
+        } else if (!error) {
+            test::echo(error, connection);
+        }
+    });
+    async_options options;
+    options.reconnect_delay = std::chrono::milliseconds{250};
+    options.reconnect_attempts = 4;
+    async_client agent(options);
+    REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+    while (agent.is_open() && std::chrono::steady_clock::now() < limit) {
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE_FALSE(agent.is_open());
+    CHECK(agent.async_close().get().error() == std::errc::not_connected);
+    rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{400});
+    CHECK(connections.load() == 1);
+    fixture.stop();
+    CHECK_FALSE(fixture.error);
+}
+
+TEST_CASE("WebSocket close admitted inside a worker batch precedes a due retry", "[ws-async]") {
+    using namespace std::chrono_literals;
+    rainy::core::concurrency::atomic<unsigned> connections{0};
+    test::running_server fixture;
+    fixture.start([&](std::error_code error, server::connection &connection) {
+        if (!error && ++connections == 1) {
+            static_cast<void>(connection.close(close_code::service_restart, "restart"));
+        } else if (!error) {
+            test::echo(error, connection);
+        }
+    });
+    async_options options;
+    options.reconnect_delay = 250ms;
+    options.reconnect_attempts = 2;
+    rainy::networking::http::async_result closing;
+    async_client agent(options);
+    REQUIRE(agent.async_connect(test::url(fixture.port)).get());
+    const auto end = std::chrono::steady_clock::now() + 3s;
+    while (agent.is_open() && std::chrono::steady_clock::now() < end) {
+        rainy::foundation::concurrency::this_thread::sleep_for(1ms);
+    }
+    REQUIRE_FALSE(agent.is_open());
+
+    // An already settled send can run the inline observer on the calling thread.
+    // Only a worker observer controls the interval between dispatch and tick.
+    const auto caller = rainy::core::layer::get_thread_id();
+    bool queued = false;
+    while (!queued && std::chrono::steady_clock::now() < end && !agent.is_open()) {
+        const auto sent = agent.async_send(message_type::text, "offline");
+        queued = sent.then(
+                         [&](const rainy::networking::http::result &reply) {
+                             if (rainy::core::layer::get_thread_id() == caller || reply.error() != std::errc::not_connected) {
+                                 return false;
+                             }
+                             closing = agent.async_close();
+                             rainy::foundation::concurrency::this_thread::sleep_for(300ms);
+                             return true;
+                         },
+                         rainy::foundation::coroutine::inline_executor())
+                     .get();
+    }
+    REQUIRE(queued);
+    CHECK(closing.get().error() == std::errc::not_connected);
+    CHECK(connections.load() == 1);
+    fixture.stop();
+    CHECK_FALSE(fixture.error);
+}
+
+TEST_CASE("WebSocket async destruction settles queued operations exactly once", "[ws-async]") {
+    rainy::core::concurrency::atomic<bool> accepted{false};
+    test::raw_server fixture([&](rainy::networking::http::http1::connection &) {
+        accepted.store(true);
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{900});
+        return std::error_code{};
+    });
+    async_options options;
+    options.connection.handshake_timeout = std::chrono::milliseconds{400};
+    options.pending_job_limit = 4;
+    rainy::networking::http::async_result connecting;
+    rainy::networking::http::async_result sending;
+    receive_result incoming;
+    rainy::core::concurrency::atomic<unsigned> connected_count{0};
+    rainy::core::concurrency::atomic<unsigned> received_count{0};
+    rainy::core::concurrency::atomic<unsigned> sent_count{0};
+    {
+        async_client agent(options);
+        connecting = agent.async_connect(test::url(fixture.port));
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+        while (!accepted.load() && std::chrono::steady_clock::now() < limit) {
+            rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        REQUIRE(accepted.load());
+        incoming = agent.async_receive();
+        sending = agent.async_send(message_type::text, "queued");
+        auto &executor = rainy::foundation::coroutine::inline_executor();
+        connecting.then([&](const auto &) { connected_count.fetch_add(1); }, executor);
+        incoming.then([&](const auto &) { received_count.fetch_add(1); }, executor);
+        sending.then([&](const auto &) { sent_count.fetch_add(1); }, executor);
+    }
+    CHECK(connected_count.load() == 1);
+    CHECK(received_count.load() == 1);
+    CHECK(sent_count.load() == 1);
+    REQUIRE_FALSE(connecting.is_pending());
+    CHECK(connecting.get().error() == std::errc::timed_out);
+    REQUIRE_FALSE(incoming.is_pending());
+    CHECK(incoming.get().error == std::errc::operation_canceled);
+    REQUIRE_FALSE(sending.is_pending());
+    CHECK(sending.get().error() == std::errc::operation_canceled);
+    fixture.join();
+    CHECK_FALSE(fixture.error);
+}
+
+TEST_CASE("WebSocket destruction from a worker callback cancels the remaining active batch", "[ws-async]") {
+    rainy::core::concurrency::atomic<bool> accepted{false};
+    rainy::core::concurrency::atomic<bool> release{false};
+    test::raw_server fixture([&](rainy::networking::http::http1::connection &peer) {
+        accepted.store(true);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+        while (!release.load() && std::chrono::steady_clock::now() < deadline) {
+            rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        if (!release.load()) {
+            return std::make_error_code(std::errc::timed_out);
+        }
+        return test::write(peer, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    });
+
+    async_options options;
+    options.connection.handshake_timeout = std::chrono::seconds{3};
+    auto agent = rainy::core::memory::make_nebula<async_client>(options);
+    const auto connecting = agent->async_connect(test::url(fixture.port));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (!accepted.load() && std::chrono::steady_clock::now() < deadline) {
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(accepted.load());
+
+    // The worker is still processing the handshake; both sends enter its next batch together.
+    const auto first = agent->async_send(message_type::text, "first");
+    const auto second = agent->async_send(message_type::text, "second");
+    rainy::core::concurrency::atomic<unsigned> callbacks{0};
+    const auto destroyed = first.then(
+        [&](const rainy::networking::http::result &result) {
+            ++callbacks;
+            agent.reset();
+            return !result;
+        },
+        rainy::foundation::coroutine::inline_executor());
+    release.store(true);
+
+    REQUIRE_FALSE(connecting.get());
+    REQUIRE(destroyed.get());
+    const auto settle_deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (second.is_pending() && std::chrono::steady_clock::now() < settle_deadline) {
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE_FALSE(second.is_pending());
+    CHECK(second.get().error() == std::errc::operation_canceled);
+    CHECK(callbacks.load() == 1);
+    fixture.join();
+    CHECK_FALSE(fixture.error);
+}
+
+TEST_CASE("Concurrent WebSocket close requests share only one reserved slot", "[ws-async]") {
+    rainy::core::concurrency::atomic<bool> accepted{false};
+    rainy::core::concurrency::atomic<bool> release{false};
+    test::raw_server fixture([&](rainy::networking::http::http1::connection &peer) {
+        accepted.store(true);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+        while (!release.load() && std::chrono::steady_clock::now() < deadline) {
+            rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        if (!release.load()) {
+            return std::make_error_code(std::errc::timed_out);
+        }
+        return test::write(peer, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    });
+
+    async_options options;
+    options.connection.handshake_timeout = std::chrono::seconds{3};
+    options.pending_job_limit = 1;
+    async_client agent(options);
+    const auto connecting = agent.async_connect(test::url(fixture.port));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (!accepted.load() && std::chrono::steady_clock::now() < deadline) {
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(accepted.load());
+
+    rainy::networking::http::async_result first;
+    rainy::networking::http::async_result second;
+    rainy::core::concurrency::atomic<bool> start{false};
+    auto submit_close = [&](rainy::networking::http::async_result &output) {
+        while (!start.load()) {
+            rainy::foundation::concurrency::this_thread::yield();
+        }
+        output = agent.async_close();
+    };
+    rainy::foundation::concurrency::thread a(rainy::foundation::concurrency::thread::policy::auto_join, [&] { submit_close(first); });
+    rainy::foundation::concurrency::thread b(rainy::foundation::concurrency::thread::policy::auto_join, [&] { submit_close(second); });
+    start.store(true);
+    a.join();
+    b.join();
+
+    const bool first_pending = first.is_pending();
+    const bool second_pending = second.is_pending();
+    release.store(true);
+    REQUIRE(first_pending != second_pending);
+    CHECK((first_pending ? second : first).get().error() == std::errc::resource_unavailable_try_again);
+    REQUIRE_FALSE(connecting.get());
+    CHECK((first_pending ? first : second).get().error() == std::errc::not_connected);
+    CHECK_FALSE(agent.is_open());
+    fixture.join();
+    CHECK_FALSE(fixture.error);
+}
+#endif

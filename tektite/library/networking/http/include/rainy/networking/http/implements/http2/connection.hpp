@@ -41,6 +41,7 @@ namespace rainy::networking::http::http2 {
         bool close_if_idle();
         bool closed() const noexcept;
         void stop() noexcept;
+        rain_fn fail_start(std::error_code error) noexcept -> void;
         std::error_code run(foundation::io::net::implements::deadline_stream &wire, const core::concurrency::atomic<bool> *shutdown = nullptr,
                  std::chrono::milliseconds grace = std::chrono::milliseconds{0}) noexcept;
         void dispatch(const implements::request_dispatch &handler);

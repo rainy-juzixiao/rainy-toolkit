@@ -38,6 +38,7 @@ namespace rainy::networking::websocket::implements {
         bool is_open() const noexcept;
         result send(message_type type, core::text::string_view payload);
         result receive(message &out);
+        rain_fn poll(message &out, bool &received, core::text::string &pong, std::chrono::milliseconds budget) -> std::error_code;
         result ping(core::text::string_view payload);
         result close(close_code code, core::text::string_view reason);
 
@@ -63,6 +64,9 @@ namespace rainy::networking::websocket::implements {
         h1_transport h1_{wire};
         message_channel *channel_{&h1_};
         core::text::string pending_;
+        deadline frame_limit_{(deadline::max)()};
+        message partial_;
+        bool fragmented_{};
         foundation::concurrency::mutex operation_mutex_;
         foundation::concurrency::mutex socket_mutex_;
         core::concurrency::atomic<bool> open_{false};

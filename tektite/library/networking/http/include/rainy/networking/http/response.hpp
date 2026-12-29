@@ -16,8 +16,9 @@
 #ifndef RAINY_NETWORKING_HTTP_RESPONSE_HPP
 #define RAINY_NETWORKING_HTTP_RESPONSE_HPP
 #include <rainy/core/memory/shared_ptr.hpp>
-#include <rainy/networking/http/body.hpp>
 #include <rainy/core/text/string_view.hpp>
+#include <rainy/networking/http/body.hpp>
+#include <rainy/networking/http/fields.hpp>
 #include <rainy/networking/http/message.hpp>
 #include <rainy/networking/http/status.hpp>
 
@@ -197,6 +198,9 @@ namespace rainy::networking::http {
          * @brief 创建空的 500 内部服务器错误响应。
          */
         RAINY_NODISCARD static response error() noexcept;
+
+        rain_fn set_cookie(core::text::string_view name, core::text::string_view value, core::text::string_view attributes = {})
+            -> response &;
 
     private:
         friend struct implements::body_access;

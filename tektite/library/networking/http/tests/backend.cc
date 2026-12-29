@@ -387,6 +387,8 @@ TEST_CASE("HTTP server idle expiry frees a connection and concurrent handlers sh
     REQUIRE(right);
     CHECK(left->body() == "concurrent");
     CHECK(right->body() == "concurrent");
+    CHECK(left->status() == http_code::ok);
+    CHECK(right->status() == http_code::ok);
 }
 
 #if RAINY_HAS_OPENSSL
@@ -640,4 +642,26 @@ TEST_CASE("HTTP shutdown interrupts the connection when its handler exceeds the 
     CHECK(handler_finished);
     CHECK_FALSE(server.serve_error);
     CHECK(reply.error() == std::errc::not_connected);
+}
+
+TEST_CASE("HTTP idle dispatch preserves buffered data after discarding an unread body", "[http-backend][reactor]") {
+    using namespace rainy::networking::http;
+    server_options options;
+    options.idle_timeout = std::chrono::seconds{2};
+    running_server server(options);
+    server.service.post("/first", [](const request &) { return response::ok("one"); });
+    server.service.get("/second", [](const request &) { return response::ok("two"); });
+    server.start();
+    rainy::foundation::io::io_context context;
+    auto socket = server.connect(context);
+    write(socket, "POST /first HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\ndata"
+                  "GET /second HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    http1::reader reader;
+    std::error_code error;
+    for (auto body: {"one", "two"}) {
+        const auto reply = read_head(socket, reader);
+        REQUIRE(reply.status() == http_code::ok);
+        CHECK(reader.body(socket, 3, error) == body);
+        REQUIRE_FALSE(error);
+    }
 }

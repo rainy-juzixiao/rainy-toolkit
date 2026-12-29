@@ -17,6 +17,7 @@
 #define RAINY_NETWORKING_HTTP_CLIENT_HPP
 #include <rainy/core/container/optional.hpp>
 #include <rainy/core/memory/nebula_ptr.hpp>
+#include <rainy/networking/http/async.hpp>
 #include <rainy/networking/http/options.hpp>
 #include <rainy/networking/http/proxy.hpp>
 #include <rainy/networking/http/result.hpp>
@@ -253,10 +254,19 @@ namespace rainy::networking::http {
          */
         void close_idle_connections() noexcept;
 
+#if RAINY_HAS_CXX20
+        rain_fn async_send(request message) -> async_result;
+        rain_fn async_get(core::text::string_view url, const header_fields &headers = {}) -> async_result;
+        rain_fn async_post(core::text::string_view url, core::text::string_view body, core::text::string_view content_type = {},
+                           const header_fields &headers = {}) -> async_result;
+#endif
+
     private:
         result send_impl(const request &message, body_sink *sink);
         struct state;
-        core::memory::nebula_ptr<state> state_;
+        core::memory::shared_ptr<state> state_;
+        explicit client(core::memory::shared_ptr<state> shared) : state_(utility::move(shared)) {
+        }
     };
 }
 #endif

@@ -625,6 +625,52 @@ TEST_CASE("HTTP proxies carry streaming uploads and incremental responses", "[pr
 }
 
 #if RAINY_HAS_OPENSSL
+TEST_CASE("TLS ALPN without an overlapping protocol completes with no selection", "[proxy][tls-alpn]") {
+    const string_view source{__FILE__};
+    const auto directory = string{source.substr(0, source.find_last_of("/\\") + 1)} + "fixtures/";
+    const auto certificate = directory + "localhost-cert.pem";
+    const auto key = directory + "localhost-test-key.pem";
+    rainy::foundation::io::net::ssl::context server_tls(rainy::foundation::io::net::ssl::method::tls_server);
+    REQUIRE_FALSE(rainy::foundation::io::net::implements::load_tls_identity(server_tls, certificate, key, true));
+    server_tls.set_alpn_protos({"http/1.1"});
+    rainy::foundation::io::net::ssl::context client_tls(rainy::foundation::io::net::ssl::method::tls_client);
+    client_tls.set_alpn_protos({"h2"});
+
+    deadline_listener listener;
+    transport_address address;
+    REQUIRE_FALSE(listener.bind({"127.0.0.1", 0}, address));
+    rainy::core::concurrency::atomic<bool> stopping{false};
+    std::error_code server_error;
+    bool server_negotiated_none = false;
+    rainy::foundation::concurrency::thread worker;
+    worker.start([&] {
+        deadline_stream server;
+        server.set_deadline(after(peer_timeout));
+        server_error = listener.accept(server, stopping, after(peer_timeout));
+        if (!server_error) {
+            server_error = server.handshake(server_tls, {}, false, {});
+        }
+        if (!server_error) {
+            server_negotiated_none = server.negotiated_protocol().empty();
+        }
+    });
+
+    deadline_stream client;
+    client.set_deadline(after(peer_timeout));
+    const auto connect_error = client.connect(address.host, address.port);
+    if (connect_error) {
+        stopping.store(true);
+    }
+    const auto client_error = connect_error ? connect_error : client.handshake(client_tls, "localhost", false, {});
+    const bool client_negotiated_none = !client_error && client.negotiated_protocol().empty();
+    worker.join();
+    CHECK_FALSE(connect_error);
+    CHECK_FALSE(client_error);
+    CHECK(client_negotiated_none);
+    CHECK_FALSE(server_error);
+    CHECK(server_negotiated_none);
+}
+
 TEST_CASE("HTTP CONNECT carries TLS to the origin and preserves HTTP ALPN policy", "[proxy]") {
     bool h2 = false;
     bool mismatch = false;
@@ -654,14 +700,28 @@ TEST_CASE("HTTP CONNECT carries TLS to the origin and preserves HTTP ALPN policy
     tls.set_alpn_protos({h2 ? "h2" : "http/1.1"});
 
     peer proxy;
+    std::error_code server_handshake_failure;
     proxy.start([&](http1::connection &wire, unsigned) {
         const auto connect = read_head(wire);
         if (!connect.starts_with("CONNECT localhost:443 HTTP/1.1\r\n") || connect.find(auth) == string::npos ||
-            !write(wire, established) || wire.handshake(tls, {}, false, {})) {
+            !write(wire, established)) {
             return false;
         }
+        const auto handshake = wire.handshake(tls, {}, false, {});
         if (mismatch) {
+            if (handshake) {
+                // The h2-only client rejects a completed handshake with no
+                // ALPN protocol selected and closes the socket. This peer can
+                // lose the race and observe that close as an aborted
+                // handshake; the client's protocol_not_supported result below
+                // is the actual rejection check.
+                server_handshake_failure = handshake;
+                return true;
+            }
             return wire.negotiated_protocol().empty();
+        }
+        if (handshake) {
+            return false;
         }
         if (!h2) {
             return sees_origin(read_head(wire), "GET / HTTP/1.1\r\n") && write(wire, ok);
@@ -703,5 +763,10 @@ TEST_CASE("HTTP CONNECT carries TLS to the origin and preserves HTTP ALPN policy
         CHECK(reply->body() == "ok");
     }
     proxy.verify();
+    if (mismatch) {
+        CHECK((!server_handshake_failure ||
+               server_handshake_failure == rainy::foundation::io::net::implements::make_error_code(
+                                               rainy::foundation::io::net::implements::transport_error::tls_failure)));
+    }
 }
 #endif

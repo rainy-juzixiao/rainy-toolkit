@@ -13,6 +13,10 @@ target_sources(rainy-toolkit-foundation-io-network PRIVATE ${NETWORK_SOURCES})
 
 target_link_libraries(rainy-toolkit-foundation-io-network PUBLIC rainy-toolkit-foundation-io-context)
 
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(rainy-toolkit-foundation-io-network PRIVATE uring)
+endif ()
+
 if (WIN32)
     target_link_libraries(rainy-toolkit-foundation-io-network PRIVATE 
         mswsock

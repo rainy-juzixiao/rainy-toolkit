@@ -113,6 +113,7 @@ TEST_CASE("HTTP streaming uploads and downloads stay incrementally readable", "[
         ++notifications;
         return {};
     });
+    CAPTURE(h2, reply.error().value(), reply.error().message());
     REQUIRE(reply);
     CHECK(reply->status() == http_code::ok);
     CHECK(reply->body().empty());
