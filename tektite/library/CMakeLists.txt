@@ -16,7 +16,7 @@
 #   See the License for the specific language governing permissions and
 #   limitations under the License.
 
-find_package(OpenSSL QUIET)
+find_package(OpenSSL 3.5 REQUIRED)
 
 add_subdirectory(${PROJECT_SOURCE_DIR}/tektite/library/core)
 add_subdirectory(${PROJECT_SOURCE_DIR}/tektite/library/foundation)

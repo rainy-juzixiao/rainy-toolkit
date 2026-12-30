@@ -24,8 +24,12 @@ jobs:
         include:
           - arch: arm64
             runner: ubuntu-24.04-arm
+            vcpkg_triplet: arm64-linux-dynamic
+            host_triplet: arm64-linux
           - arch: x64
             runner: ubuntu-24.04
+            vcpkg_triplet: x64-linux-dynamic
+            host_triplet: x64-linux
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,12 +42,29 @@ jobs:
           runner: ${{ matrix.runner }}
           arch: ${{ matrix.arch }}
 
+      - name: Prepare vcpkg dependencies
+        uses: ./.github/actions/prepare-vcpkg-unix
+        with:
+          runner: ${{ matrix.runner }}
+          target-triplet: ${{ matrix.vcpkg_triplet }}
+          host-triplet: ${{ matrix.host_triplet }}
+          configuration: Debug
+
       - name: Configure CMake (Debug, gzip ON)
         shell: bash
         run: |
           cmake -S . -B build-debug-on \
             -DCMAKE_BUILD_TYPE=Debug \
             -DRAINY_ENABLE_COMPRESSION=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
+            -DVCPKG_INSTALLED_DIR="$RAINY_CI_VCPKG_INSTALLED" \
+            -DVCPKG_MANIFEST_INSTALL=OFF \
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} \
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} \
+            -DOPENSSL_ROOT_DIR="$RAINY_CI_VCPKG_PREFIX" \
+            -DPKG_CONFIG_EXECUTABLE="$RAINY_CI_PKGCONF" \
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE \
             -G Ninja
 
       - name: Build (Debug, gzip ON)
@@ -55,6 +76,15 @@ jobs:
           cmake -S . -B build-debug-off \
             -DCMAKE_BUILD_TYPE=Debug \
             -DRAINY_ENABLE_COMPRESSION=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
+            -DVCPKG_INSTALLED_DIR="$RAINY_CI_VCPKG_INSTALLED" \
+            -DVCPKG_MANIFEST_INSTALL=OFF \
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} \
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} \
+            -DOPENSSL_ROOT_DIR="$RAINY_CI_VCPKG_PREFIX" \
+            -DPKG_CONFIG_EXECUTABLE="$RAINY_CI_PKGCONF" \
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE \
             -G Ninja
 
       - name: Build (Debug, gzip OFF)
@@ -80,8 +110,12 @@ jobs:
         include:
           - arch: arm64
             runner: ubuntu-24.04-arm
+            vcpkg_triplet: arm64-linux-dynamic
+            host_triplet: arm64-linux
           - arch: x64
             runner: ubuntu-24.04
+            vcpkg_triplet: x64-linux-dynamic
+            host_triplet: x64-linux
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -94,12 +128,29 @@ jobs:
           runner: ${{ matrix.runner }}
           arch: ${{ matrix.arch }}
 
+      - name: Prepare vcpkg dependencies
+        uses: ./.github/actions/prepare-vcpkg-unix
+        with:
+          runner: ${{ matrix.runner }}
+          target-triplet: ${{ matrix.vcpkg_triplet }}
+          host-triplet: ${{ matrix.host_triplet }}
+          configuration: Release
+
       - name: Configure CMake (Release, gzip ON)
         shell: bash
         run: |
           cmake -S . -B build-release-on \
             -DCMAKE_BUILD_TYPE=Release \
             -DRAINY_ENABLE_COMPRESSION=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
+            -DVCPKG_INSTALLED_DIR="$RAINY_CI_VCPKG_INSTALLED" \
+            -DVCPKG_MANIFEST_INSTALL=OFF \
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} \
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} \
+            -DOPENSSL_ROOT_DIR="$RAINY_CI_VCPKG_PREFIX" \
+            -DPKG_CONFIG_EXECUTABLE="$RAINY_CI_PKGCONF" \
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE \
             -G Ninja
 
       - name: Build (Release, gzip ON)
@@ -111,6 +162,15 @@ jobs:
           cmake -S . -B build-release-off \
             -DCMAKE_BUILD_TYPE=Release \
             -DRAINY_ENABLE_COMPRESSION=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
+            -DVCPKG_INSTALLED_DIR="$RAINY_CI_VCPKG_INSTALLED" \
+            -DVCPKG_MANIFEST_INSTALL=OFF \
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} \
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} \
+            -DOPENSSL_ROOT_DIR="$RAINY_CI_VCPKG_PREFIX" \
+            -DPKG_CONFIG_EXECUTABLE="$RAINY_CI_PKGCONF" \
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE \
             -G Ninja
 
       - name: Build (Release, gzip OFF)
@@ -137,8 +197,12 @@ jobs:
         include:
           - arch: arm64
             runner: ubuntu-24.04-arm
+            vcpkg_triplet: arm64-linux-dynamic
+            host_triplet: arm64-linux
           - arch: x64
             runner: ubuntu-24.04
+            vcpkg_triplet: x64-linux-dynamic
+            host_triplet: x64-linux
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -150,6 +214,15 @@ jobs:
         with:
           runner: ${{ matrix.runner }}
           arch: ${{ matrix.arch }}
+
+      - name: Restore vcpkg dependencies
+        uses: ./.github/actions/prepare-vcpkg-unix
+        with:
+          runner: ${{ matrix.runner }}
+          target-triplet: ${{ matrix.vcpkg_triplet }}
+          host-triplet: ${{ matrix.host_triplet }}
+          configuration: Release
+          restore-only: 'true'
 
       - name: Restore debug build
         id: restore-debug
@@ -176,10 +249,14 @@ jobs:
           find build-debug-on build-debug-off build-release-on build-release-off -type f -executable -exec chmod +x {} \; 2>/dev/null || true
 
       - name: Run tests (Debug, gzip ON)
+        env:
+          LD_LIBRARY_PATH: ${{ env.RAINY_CI_VCPKG_PREFIX }}/debug/lib:${{ env.RAINY_CI_VCPKG_PREFIX }}/lib
         run: ctest --test-dir build-debug-on --output-on-failure --no-tests=error
 
       - name: Run tests (Debug, gzip OFF)
         if: ${{ !cancelled() && steps.restore-debug.outcome == 'success' }}
+        env:
+          LD_LIBRARY_PATH: ${{ env.RAINY_CI_VCPKG_PREFIX }}/debug/lib:${{ env.RAINY_CI_VCPKG_PREFIX }}/lib
         run: ctest --test-dir build-debug-off --output-on-failure --no-tests=error
 
       - name: Run tests (Release, gzip ON)

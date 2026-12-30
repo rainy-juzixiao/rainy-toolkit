@@ -28,10 +28,12 @@ jobs:
             os: Windows 11 Arm64
             runner: windows-11-arm
             vcpkg_triplet: arm64-windows-od
+            host_triplet: arm64-windows
           - arch: x64
             os: Windows 11
             runner: windows-latest
             vcpkg_triplet: x64-windows
+            host_triplet: x64-windows
 
     steps:
       - name: Checkout code
@@ -74,9 +76,21 @@ jobs:
         shell: pwsh
         run: |
           vcpkg install --triplet ${{ matrix.vcpkg_triplet }} `
+            --host-triplet ${{ matrix.host_triplet }} `
             --vcpkg-root "$env:VCPKG_ROOT" `
             --x-manifest-root="$env:RAINY_CI_VCPKG_MANIFEST" `
             --x-install-root="$env:RAINY_CI_VCPKG_INSTALLED"
+
+      - name: Configure vcpkg dependency environment
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RAINY_CI_VCPKG_INSTALLED '${{ matrix.vcpkg_triplet }}'
+          $pkgconf = Join-Path $env:RAINY_CI_VCPKG_INSTALLED '${{ matrix.host_triplet }}\tools\pkgconf\pkgconf.exe'
+          if (-not (Test-Path -LiteralPath $pkgconf -PathType Leaf)) { throw 'Host pkgconf executable is missing' }
+          "RAINY_CI_VCPKG_PREFIX=$target" >> $env:GITHUB_ENV
+          "RAINY_CI_PKGCONF=$pkgconf" >> $env:GITHUB_ENV
+          'PKG_CONFIG_PATH=' >> $env:GITHUB_ENV
+          "PKG_CONFIG_LIBDIR=$target\lib\pkgconfig;$target\share\pkgconfig" >> $env:GITHUB_ENV
 
       - name: Configure CMake (gzip ON)
         shell: pwsh
@@ -90,7 +104,11 @@ jobs:
             -DVCPKG_MANIFEST_DIR="$env:RAINY_CI_VCPKG_MANIFEST" `
             -DVCPKG_INSTALLED_DIR="$env:RAINY_CI_VCPKG_INSTALLED" `
             -DVCPKG_MANIFEST_INSTALL=OFF `
-            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }}
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} `
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} `
+            -DOPENSSL_ROOT_DIR="$env:RAINY_CI_VCPKG_PREFIX" `
+            -DPKG_CONFIG_EXECUTABLE="$env:RAINY_CI_PKGCONF" `
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 
       - name: Build (gzip ON)
         run: cmake --build build-release-on --config Release --parallel
@@ -107,7 +125,11 @@ jobs:
             -DVCPKG_MANIFEST_DIR="$env:RAINY_CI_VCPKG_MANIFEST" `
             -DVCPKG_INSTALLED_DIR="$env:RAINY_CI_VCPKG_INSTALLED" `
             -DVCPKG_MANIFEST_INSTALL=OFF `
-            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }}
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} `
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} `
+            -DOPENSSL_ROOT_DIR="$env:RAINY_CI_VCPKG_PREFIX" `
+            -DPKG_CONFIG_EXECUTABLE="$env:RAINY_CI_PKGCONF" `
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 
       - name: Build (gzip OFF)
         id: build-off

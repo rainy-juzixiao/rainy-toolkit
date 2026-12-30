@@ -62,6 +62,7 @@ namespace rainy::networking::http::http3 {
     private:
 #if RAINY_USING_WINDOWS
         SOCKET socket_{INVALID_SOCKET};
+        bool connected_{};
 #else
         int socket_{-1};
 #endif

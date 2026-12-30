@@ -203,7 +203,9 @@ TEST_CASE("HTTP/3 sends buffered and streaming bodies through the same client an
                                       [](string_view) { return std::make_error_code(std::errc::permission_denied); });
     CHECK(cancelled.error() == std::errc::permission_denied);
     agent.close_idle_connections();
-    REQUIRE(agent.get("/"));
+    const auto reconnected = agent.get("/");
+    CAPTURE(reconnected.error().value(), reconnected.error().message());
+    REQUIRE(reconnected);
     server.stop();
 }
 

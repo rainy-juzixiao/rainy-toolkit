@@ -193,7 +193,7 @@ namespace rainy::foundation::concurrency {
         friend id thread::get_id() const noexcept;
         friend id this_thread::get_id() noexcept;
 
-        friend bool operator==(id left, id right) noexcept;
+        friend RAINY_TOOLKIT_API bool operator==(id left, id right) noexcept;
 
 #if RAINY_HAS_CXX20
         friend std::strong_ordering operator<=>(annotations::lifetime::in<id> left, annotations::lifetime::in<id> right) noexcept {

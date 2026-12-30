@@ -125,6 +125,9 @@ namespace rainy::networking::http::http3 {
             const auto result = remote ? ::connect(socket_, entry->ai_addr, len) : ::bind(socket_, entry->ai_addr, len);
             bound.size = sizeof(bound.storage);
             if (result == 0 && ::getsockname(socket_, bound.data(), &bound.size) == 0) {
+#if RAINY_USING_WINDOWS
+                connected_ = remote != nullptr;
+#endif
                 if (remote) {
                     remote->size = len;
                     std::memcpy(remote->data(), entry->ai_addr, len);
@@ -164,6 +167,12 @@ namespace rainy::networking::http::http3 {
         sender.size = sizeof(sender.storage);
         const auto received = ::recvfrom(socket_, bytes, sizeof(bytes), 0, sender.data(), &sender.size);
         if (received < 0) {
+#if RAINY_USING_WINDOWS
+            // An ICMP reset for a closed peer must not stop a shared UDP listener.
+            if (!connected_ && WSAGetLastError() == WSAECONNRESET) {
+                return {};
+            }
+#endif
             return std::make_error_code(std::errc::not_connected);
         }
         packet.assign(bytes, static_cast<std::size_t>(received));

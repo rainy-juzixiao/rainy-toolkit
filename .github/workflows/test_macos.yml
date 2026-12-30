@@ -29,16 +29,24 @@ jobs:
           - arch: arm64
             os: macOS 15 Apple Silicon (Sequoia)
             runner: macos-latest
+            vcpkg_triplet: arm64-osx-dynamic
+            host_triplet: arm64-osx
           - arch: arm64
             os: macOS 26 Apple Silicon (Tahoe)
             runner: macos-26
+            vcpkg_triplet: arm64-osx-dynamic
+            host_triplet: arm64-osx
           # Intel (x86_64)
           - arch: x86_64
             os: macOS 15 Intel (Sequoia)
             runner: macos-15-intel
+            vcpkg_triplet: x64-osx-dynamic
+            host_triplet: x64-osx
           - arch: x86_64
             os: macOS-26-intel (Tahoe)
             runner: macos-26-intel
+            vcpkg_triplet: x64-osx-dynamic
+            host_triplet: x64-osx
 
     steps:
       - name: Checkout
@@ -46,10 +54,29 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Prepare vcpkg dependencies
+        uses: ./.github/actions/prepare-vcpkg-unix
+        with:
+          runner: ${{ matrix.runner }}
+          target-triplet: ${{ matrix.vcpkg_triplet }}
+          host-triplet: ${{ matrix.host_triplet }}
+          configuration: Release
+
       - name: Configure CMake (gzip ON)
         shell: bash
         run: |
-          cmake -S . -B build-release-on -DCMAKE_BUILD_TYPE=Release -G Ninja -DRAINY_ENABLE_COMPRESSION=ON
+          cmake -S . -B build-release-on -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DRAINY_ENABLE_COMPRESSION=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
+            -DVCPKG_INSTALLED_DIR="$RAINY_CI_VCPKG_INSTALLED" \
+            -DVCPKG_MANIFEST_INSTALL=OFF \
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} \
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} \
+            -DOPENSSL_ROOT_DIR="$RAINY_CI_VCPKG_PREFIX" \
+            -DPKG_CONFIG_EXECUTABLE="$RAINY_CI_PKGCONF" \
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 
       - name: Build (gzip ON)
         run: cmake --build build-release-on -j$(sysctl -n hw.ncpu)
@@ -57,7 +84,18 @@ jobs:
       - name: Configure CMake (gzip OFF)
         shell: bash
         run: |
-          cmake -S . -B build-release-off -DCMAKE_BUILD_TYPE=Release -G Ninja -DRAINY_ENABLE_COMPRESSION=OFF
+          cmake -S . -B build-release-off -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DRAINY_ENABLE_COMPRESSION=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
+            -DVCPKG_INSTALLED_DIR="$RAINY_CI_VCPKG_INSTALLED" \
+            -DVCPKG_MANIFEST_INSTALL=OFF \
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} \
+            -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} \
+            -DOPENSSL_ROOT_DIR="$RAINY_CI_VCPKG_PREFIX" \
+            -DPKG_CONFIG_EXECUTABLE="$RAINY_CI_PKGCONF" \
+            -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 
       - name: Build (gzip OFF)
         id: build-off

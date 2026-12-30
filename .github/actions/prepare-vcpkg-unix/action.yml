@@ -1,0 +1,76 @@
+name: Prepare Unix vcpkg dependencies
+description: Install or restore native vcpkg dependencies for CI
+
+inputs:
+  runner:
+    description: Runner image
+    required: true
+  target-triplet:
+    description: Dynamic target triplet
+    required: true
+  host-triplet:
+    description: Native host tools triplet
+    required: true
+  configuration:
+    description: CMake build configuration for dependency discovery
+    required: true
+  restore-only:
+    description: Require the cached dependencies instead of rebuilding them
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache vcpkg
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ runner.temp }}/rainy-ci-vcpkg
+          ${{ runner.temp }}/rainy-ci-installed
+        key: unix-vcpkg-${{ inputs.runner }}-${{ inputs.target-triplet }}-${{ inputs.host-triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+        fail-on-cache-miss: ${{ inputs.restore-only }}
+
+    - name: Bootstrap vcpkg
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/rainy-ci-vcpkg"
+        "$RUNNER_TEMP/rainy-ci-vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+
+    - name: Prepare CI manifest
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/rainy-ci-manifest"
+        cp vcpkg.json vcpkg-configuration.json "$RUNNER_TEMP/rainy-ci-manifest/"
+
+    - name: Install vcpkg dependencies
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        "$RUNNER_TEMP/rainy-ci-vcpkg/vcpkg" install \
+          --triplet "${{ inputs.target-triplet }}" \
+          --host-triplet "${{ inputs.host-triplet }}" \
+          --x-manifest-root="$RUNNER_TEMP/rainy-ci-manifest" \
+          --x-install-root="$RUNNER_TEMP/rainy-ci-installed"
+
+    - name: Configure vcpkg dependency environment
+      shell: bash
+      run: |
+        target="$RUNNER_TEMP/rainy-ci-installed/${{ inputs.target-triplet }}"
+        pkgconf="$RUNNER_TEMP/rainy-ci-installed/${{ inputs.host-triplet }}/tools/pkgconf/pkgconf"
+        test -x "$pkgconf"
+        libdir="$target/lib"
+        if [ "${{ inputs.configuration }}" = Debug ]; then
+          libdir="$target/debug/lib"
+        fi
+        echo "RAINY_CI_VCPKG_ROOT=$RUNNER_TEMP/rainy-ci-vcpkg" >> "$GITHUB_ENV"
+        echo "RAINY_CI_VCPKG_MANIFEST=$RUNNER_TEMP/rainy-ci-manifest" >> "$GITHUB_ENV"
+        echo "RAINY_CI_VCPKG_INSTALLED=$RUNNER_TEMP/rainy-ci-installed" >> "$GITHUB_ENV"
+        echo "RAINY_CI_VCPKG_PREFIX=$target" >> "$GITHUB_ENV"
+        echo "RAINY_CI_PKGCONF=$pkgconf" >> "$GITHUB_ENV"
+        echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
+        echo "PKG_CONFIG_LIBDIR=$libdir/pkgconfig:$target/share/pkgconfig" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$libdir:$target/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+        echo "DYLD_LIBRARY_PATH=$libdir:$target/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" >> "$GITHUB_ENV"
