@@ -113,7 +113,10 @@ namespace rainy::foundation::io::net::implements {
         // A keep-alive socket can change worker threads. Keep its completion
         // port stable and publish the result back to its current owner.
         struct completion_port {
-            HANDLE handle = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 0);
+            // Reactors already own their threads. A CPU-sized port limit can leave every
+            // runnable reactor polling a signaled port without being allowed to dequeue,
+            // even when draining cancelled operations during shutdown.
+            HANDLE handle = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, MAXDWORD);
 
             const DWORD error = handle ? ERROR_SUCCESS : GetLastError();
 

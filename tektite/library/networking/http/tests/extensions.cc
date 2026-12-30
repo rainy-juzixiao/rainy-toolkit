@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <catch2/catch_test_macros.hpp>
+#include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/core/collections/vector.hpp>
 #include <rainy/core/platform.hpp>
 #include <rainy/core/text/charconv.hpp>
@@ -359,6 +360,57 @@ namespace {
             }
         }
     };
+
+    TEST_CASE("A ready socket completes while other IOCP consumers remain active", "[native-io][reactor]") {
+        using namespace std::chrono_literals;
+        using rainy::foundation::concurrency::thread;
+        transport::deadline_listener listener;
+        transport::transport_address address;
+        REQUIRE_FALSE(listener.bind({"127.0.0.1", 0}, address));
+        flag stop{false};
+        transport::deadline_stream sender, receiver;
+        sender.set_deadline(transport::after(2s));
+        REQUIRE_FALSE(sender.connect(address.host, address.port));
+        REQUIRE_FALSE(listener.accept(receiver, stop, transport::after(2s)));
+        std::error_code error;
+        REQUIRE(sender.write_some({"x", 1}, error) == 1);
+        REQUIRE_FALSE(error);
+        REQUIRE_FALSE(receiver.wait_readable(transport::after(2s), stop));
+
+        // Keep other port consumers runnable, as when a reactor switches back to application work.
+        SYSTEM_INFO system{};
+        GetSystemInfo(&system);
+        const auto count = (rainy::core::algorithm::min)(system.dwNumberOfProcessors, 32UL);
+        rainy::core::concurrency::atomic<unsigned long> active{0};
+        flag release{false};
+        const auto limit = transport::after(3s);
+        rainy::core::collections::vector<thread> workers;
+        workers.reserve(count);
+        for (unsigned long index = 0; index < count; ++index) {
+            workers.emplace_back(thread::policy::auto_join, [&] {
+                transport::drain_native(0);
+                active.fetch_add(1);
+                while (!release.load() && transport::clock::now() < limit) {
+                    YieldProcessor();
+                }
+            });
+        }
+        while (active.load() < count && transport::clock::now() < limit) {
+            rainy::foundation::concurrency::this_thread::yield();
+        }
+
+        completion_probe probe;
+        const auto ready = receiver.wait_readable(transport::after(1s), stop);
+        release.store(true);
+        REQUIRE(active.load() == count);
+        REQUIRE_FALSE(ready);
+        CHECK(probe.notifications > 0);
+        char byte = 0;
+        receiver.set_deadline(transport::after(2s));
+        REQUIRE(receiver.read_some({&byte, 1}, error) == 1);
+        CHECK_FALSE(error);
+        CHECK(byte == 'x');
+    }
 
     TEST_CASE("A foreign IOCP waiter wakes the issuing thread before stream reuse", "[native-io][reactor]") {
         using namespace std::chrono_literals;
@@ -751,6 +803,7 @@ namespace {
         }
         for (auto &item: pending) {
             const auto reply = item.get();
+            CAPTURE(reply.error());
             REQUIRE(reply);
             CHECK(reply->body() == "ready");
         }
