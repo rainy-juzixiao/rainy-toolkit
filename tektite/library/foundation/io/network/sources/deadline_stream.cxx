@@ -266,6 +266,11 @@ namespace rainy::foundation::io::net::implements {
 #if RAINY_USING_WINDOWS
         rain_fn wait_connect(native_socket_t socket, deadline limit, const core::concurrency::atomic<bool> *cancel) noexcept
             -> std::error_code {
+            // A blocking select would serialize address fallback across all sessions on this reactor.
+            if (current_wait) {
+                return wait_socket(socket, POLLOUT, limit, cancel);
+            }
+
             for (;;) {
                 if (auto error = check(limit, cancel)) {
                     return error;

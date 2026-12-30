@@ -13,8 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#if defined(__APPLE__) && !defined(_XOPEN_SOURCE)
+#if defined(__APPLE__)
+#ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
+#endif
+// Keep Darwin's anonymous mmap flags visible alongside the X/Open ucontext API.
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
 #endif
 #include <rainy/networking/http/implements/reactor.hpp>
 

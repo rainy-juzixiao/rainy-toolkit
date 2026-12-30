@@ -577,6 +577,7 @@ namespace {
             item = agent.async_get("/");
         }
         for (auto &item: pending) {
+            CAPTURE(item.get().error());
             REQUIRE(item.get());
             CHECK(item.get()->body() == "resolved");
         }
