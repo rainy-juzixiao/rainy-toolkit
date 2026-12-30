@@ -234,6 +234,8 @@ namespace rainy::foundation::io::net::implements {
                 if (auto error = check(limit, cancel)) {
                     return error;
                 }
+
+                int timeout_ms = 0;
                 if (current_wait) {
                     int result = 0;
                     std::error_code error;
@@ -241,16 +243,21 @@ namespace rainy::foundation::io::net::implements {
                         run_native(socket, native_action::ready, nullptr, events, limit, cancel, *associated, result, error)) {
                         return error ? error : check(limit, cancel);
                     }
+                    // A hook can resume early. Confirm readiness without blocking the reactor.
                     current_wait(socket, events, limit, cancel, nullptr);
-                    return check(limit, cancel);
+                    if ((error = check(limit, cancel))) {
+                        return error;
+                    }
+                } else {
+                    auto timeout = limit == (deadline::max)() ? std::chrono::milliseconds(INT_MAX)
+                                                              : std::chrono::ceil<std::chrono::milliseconds>(limit - clock::now());
+                    timeout =
+                        (core::algorithm::min)(timeout, cancel ? std::chrono::milliseconds{20} : std::chrono::milliseconds(INT_MAX));
+                    timeout_ms = static_cast<int>((core::algorithm::max)(timeout, std::chrono::milliseconds{0}).count());
                 }
-                auto timeout = limit == (deadline::max)() ? std::chrono::milliseconds(INT_MAX)
-                                                          : std::chrono::ceil<std::chrono::milliseconds>(limit - clock::now());
-                timeout =
-                    (core::algorithm::min) (timeout, cancel ? std::chrono::milliseconds{20} : std::chrono::milliseconds(INT_MAX));
+
                 poll_fd fd{socket, events, 0};
-                const int result =
-                    poll_socket(fd, static_cast<int>((core::algorithm::max) (timeout, std::chrono::milliseconds{0}).count()));
+                const int result = poll_socket(fd, timeout_ms);
                 if (result > 0) {
                     return check(limit, cancel);
                 }

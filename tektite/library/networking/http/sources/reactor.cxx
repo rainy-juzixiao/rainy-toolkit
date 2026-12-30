@@ -130,10 +130,19 @@ namespace rainy::networking::http::implements {
             void *allocation{};
             std::size_t bytes{};
 
+// Darwin deprecates ucontext. Sessions still need same-thread, stackful suspension.
+#if RAINY_USING_MACOS && (RAINY_USING_CLANG || RAINY_USING_LLVM_GCC)
+#define RAINY_HTTP_UCONTEXT_CALL(expr)                                                                                                \
+    _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wdeprecated-declarations\"")                                \
+        expr _Pragma("clang diagnostic pop")
+#else
+#define RAINY_HTTP_UCONTEXT_CALL(expr) expr
+#endif
+
             explicit session(reactor::operation fn) : job(utility::move(fn)) {
                 const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
                 bytes = page + stack_size;
-                if (getcontext(&callee) != 0) {
+                if (RAINY_HTTP_UCONTEXT_CALL(getcontext(&callee)) != 0) {
                     throw std::system_error(errno, std::generic_category());
                 }
                 allocation = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -149,7 +158,7 @@ namespace rainy::networking::http::implements {
                 callee.uc_stack.ss_size = stack_size;
                 callee.uc_stack.ss_flags = 0;
                 callee.uc_link = &caller;
-                makecontext(&callee, execute, 0);
+                RAINY_HTTP_UCONTEXT_CALL(makecontext(&callee, execute, 0));
             }
 
             ~session() {
@@ -157,16 +166,18 @@ namespace rainy::networking::http::implements {
             }
 
             rain_fn yield() noexcept -> void {
-                if (swapcontext(&callee, &caller) != 0) {
+                if (RAINY_HTTP_UCONTEXT_CALL(swapcontext(&callee, &caller)) != 0) {
                     std::terminate();
                 }
             }
 
             rain_fn resume() noexcept -> void {
-                if (swapcontext(&caller, &callee) != 0) {
+                if (RAINY_HTTP_UCONTEXT_CALL(swapcontext(&caller, &callee)) != 0) {
                     std::terminate();
                 }
             }
+
+#undef RAINY_HTTP_UCONTEXT_CALL
 #endif
             static rain_fn execute() noexcept -> void {
                 // Exceptions cannot cross a fiber or ucontext boundary.
