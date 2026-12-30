@@ -17,6 +17,7 @@
 #include <rainy/core/memory/shared_ptr.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
+#include <rainy/networking/http/implements/compression.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/reactor.hpp>
 #include <rainy/networking/http/server.hpp>
@@ -417,23 +418,30 @@ namespace rainy::networking::http {
             snapshot = state_->routes;
             global = state_->global;
         }
-        return backend->serve([routes = utility::move(snapshot), global = utility::move(global)](request &message) {
-            route_ptr selected;
-            auto fallback = dispatch_request(routes, message, message.path_params_, selected);
-            const auto invoke = [&](auto &self, std::size_t index) -> response {
-                if (index >= global.size() && (!selected || index - global.size() >= selected->local.size())) {
-                    return selected ? selected->handler(message) : fallback;
+        return backend->serve(
+            [routes = utility::move(snapshot), global = utility::move(global), options = state_->options](request &message) {
+                route_ptr selected;
+                auto fallback = dispatch_request(routes, message, message.path_params_, selected);
+                const auto invoke = [&](auto &self, std::size_t index) -> response {
+                    if (index >= global.size() && (!selected || index - global.size() >= selected->local.size())) {
+                        return selected ? selected->handler(message) : fallback;
+                    }
+                    const auto &filter = index < global.size() ? global[index] : selected->local[index - global.size()];
+                    next_handler next = [&] { return self(self, index + 1); };
+                    return (*filter)(message, next);
+                };
+                try {
+                    response reply = invoke(invoke, 0);
+#if RAINY_HAS_COMPRESSION
+                    if (options.enable_compression && implements::apply_server_compression(options, message, reply)) {
+                        return response{http_code::internal_server_error};
+                    }
+#endif
+                    return reply;
+                } catch (...) {
+                    return response{http_code::internal_server_error};
                 }
-                const auto &filter = index < global.size() ? global[index] : selected->local[index - global.size()];
-                next_handler next = [&] { return self(self, index + 1); };
-                return (*filter)(message, next);
-            };
-            try {
-                return invoke(invoke, 0);
-            } catch (...) {
-                return response{http_code::internal_server_error};
-            }
-        });
+            });
     }
 
     void server::stop() noexcept {

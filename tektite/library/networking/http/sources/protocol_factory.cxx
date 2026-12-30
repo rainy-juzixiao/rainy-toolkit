@@ -24,18 +24,27 @@ namespace rainy::networking::http::implements {
     namespace {
         class http_feature_category final : public std::error_category {
         public:
-            const char *name() const noexcept override { return "rainy.networking.http.feature"; }
-            std::string message(int value) const override {
-                return value == static_cast<int>(feature_error::http3_unavailable)
-                           ? "HTTP/3 is not available in this build" : "Unknown HTTP feature error";
+            rain_fn name() const noexcept -> const char * override {
+                return "rainy.networking.http.feature";
+            }
+
+            rain_fn message(int value) const -> std::string override {
+                return value == static_cast<int>(feature_error::http3_unavailable) ? "HTTP/3 is not available in this build"
+                                                                                   : "Unknown HTTP feature error";
             }
         };
 
         class default_protocol_factory final : public protocol_factory {
         public:
-            core::memory::nebula_ptr<client_backend> make_client(const core::text::string &, const core::text::string &, std::uint16_t,
-                                                                 const client_options &options, std::error_code &error) override {
+            rain_fn make_client(const core::text::string &, const core::text::string &, std::uint16_t, const client_options &options,
+                                std::error_code &error) -> core::memory::nebula_ptr<client_backend> override {
                 error.clear();
+#if !RAINY_HAS_COMPRESSION
+                if (options.auto_decompress) {
+                    error = std::make_error_code(std::errc::protocol_not_supported);
+                    return {};
+                }
+#endif
                 switch (options.protocol) {
                     case protocol_policy::http_1_1_only:
                         return http1::make_client_backend(options, proxy_routes(options.proxy));
@@ -54,7 +63,14 @@ namespace rainy::networking::http::implements {
                 return {};
             }
 
-            core::memory::nebula_ptr<server_backend> make_server(const server_options &options, std::error_code &error) override {
+            rain_fn make_server(const server_options &options, std::error_code &error)
+                -> core::memory::nebula_ptr<server_backend> override {
+#if !RAINY_HAS_COMPRESSION
+                if (options.enable_compression) {
+                    error = std::make_error_code(std::errc::protocol_not_supported);
+                    return {};
+                }
+#endif
                 switch (options.protocol) {
                     case protocol_policy::http_1_1_only:
                         return http1::make_server_backend(options, error);
@@ -75,16 +91,16 @@ namespace rainy::networking::http::implements {
         };
     }
 
-    const std::error_category &feature_category() noexcept {
+    rain_fn feature_category() noexcept -> const std::error_category & {
         static const http_feature_category category;
         return category;
     }
 
-    std::error_code make_error_code(feature_error value) noexcept {
+    rain_fn make_error_code(feature_error value) noexcept -> std::error_code {
         return {static_cast<int>(value), feature_category()};
     }
 
-    protocol_factory &protocols() noexcept {
+    rain_fn protocols() noexcept -> protocol_factory & {
         static default_protocol_factory factory;
         return factory;
     }

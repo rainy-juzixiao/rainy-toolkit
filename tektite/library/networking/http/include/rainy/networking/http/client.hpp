@@ -94,6 +94,26 @@ namespace rainy::networking::http {
          * @brief 为此客户端配置可选代理。
          */
         core::container::optional<proxy_options> proxy{};
+        /**
+         * \lang english
+         * @brief Decodes gzip responses and adds Accept-Encoding: gzip when that header is absent.
+         *
+         * @brief Requires RAINY_HAS_COMPRESSION. Other content codings and 206/Content-Range responses are delivered unchanged.
+         *
+         * \lang simp-chinese
+         * @brief 解压 gzip 响应，并在缺少 Accept-Encoding 时自动添加 Accept-Encoding: gzip。
+         *
+         * @brief 需要 RAINY_HAS_COMPRESSION。其他内容编码以及 206/Content-Range 分段响应保持原样交付。
+         */
+        bool auto_decompress{false};
+        /**
+         * \lang english
+         * @brief Limits decoded response bytes independently from the wire limit. Zero removes the limit.
+         *
+         * \lang simp-chinese
+         * @brief 独立于传输字节限额限制解压后的响应字节数。零表示不限。
+         */
+        std::size_t max_decoded_body_size{16u * 1024u * 1024u};
     };
 
     /**
@@ -262,7 +282,7 @@ namespace rainy::networking::http {
 #endif
 
     private:
-        result send_impl(const request &message, body_sink *sink);
+        rain_fn send_impl(const request &message, body_sink *sink) -> result;
         struct state;
         core::memory::shared_ptr<state> state_;
         explicit client(core::memory::shared_ptr<state> shared) : state_(utility::move(shared)) {

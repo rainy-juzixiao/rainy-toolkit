@@ -16,6 +16,7 @@
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/mechanism/pattern_matching.hpp>
 #include <rainy/networking/http/client.hpp>
+#include <rainy/networking/http/implements/compression.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/reactor.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
@@ -152,10 +153,10 @@ namespace rainy::networking::http {
         bool redirect_with_get(http_code status, core::text::string_view method) {
             using namespace rainy::core::mechanism::pattern_matching;
 
-            return match(status, method)(
-                (pattern | ds(http_code::see_other, not_("HEAD"))) = [] { return true; },
-                (pattern | ds(or_(http_code::moved_permanently, http_code::found), "POST")) = [] { return true; },
-                (pattern | _) = [] { return false; });
+            return match(status,
+                         method)((pattern | ds(http_code::see_other, not_("HEAD"))) = [] { return true; },
+                                 (pattern | ds(or_(http_code::moved_permanently, http_code::found), "POST")) = [] { return true; },
+                                 (pattern | _) = [] { return false; });
         }
 
         bool is_redirect(http_code status) {
@@ -213,10 +214,15 @@ namespace rainy::networking::http {
         return send_impl(message, &sink);
     }
 
-    result client::send_impl(const request &message, body_sink *sink) {
+    rain_fn client::send_impl(const request &message, body_sink *sink) -> result {
         if (!state_ || !state_->backend) {
             return state_ && state_->backend_error ? state_->backend_error : std::make_error_code(std::errc::protocol_not_supported);
         }
+#if !RAINY_HAS_COMPRESSION
+        if (state_->options.auto_decompress) {
+            return std::make_error_code(std::errc::protocol_not_supported);
+        }
+#endif
         if (message.version() == http_version::http_3 && state_->options.protocol != protocol_policy::http_3_only) {
             return std::make_error_code(std::errc::protocol_not_supported);
         }
@@ -262,6 +268,20 @@ namespace rainy::networking::http {
                 return error ? error : std::make_error_code(std::errc::invalid_argument);
             }
         }
+        if (state_->options.auto_decompress) {
+            bool accept_encoding_written = false;
+            for (const auto &field: outgoing.headers()) {
+                if (implements::ascii_iequals(field.name, "Accept-Encoding")) {
+                    accept_encoding_written = true;
+                    break;
+                }
+            }
+            if (!accept_encoding_written) {
+                auto fields = outgoing.headers();
+                fields.push_back({"Accept-Encoding", "gzip"});
+                outgoing.headers(utility::move(fields));
+            }
+        }
         for (std::size_t redirects = 0;; ++redirects) {
             const auto scheme = target.scheme().empty() ? core::text::string{"http"} : target.scheme().to_lower_copy();
             target.scheme(view(scheme));
@@ -281,20 +301,95 @@ namespace rainy::networking::http {
                 }
                 return {};
             };
-            implements::select_body_sink select = [&](const response &value) -> body_sink * {
+            const auto followable = [&](const response &value) -> bool {
                 if (policy == redirect_policy::never || !is_redirect(value.status())) {
-                    return sink;
+                    return false;
                 }
                 const auto location = location_of(value);
                 if (location.empty()) {
-                    return sink;
+                    return false;
                 }
                 std::error_code destination_error;
                 const auto destination = resolve_reference(location, target, destination_error);
-                return !destination_error && policy == redirect_policy::same_origin && !same_origin(target, destination)
-                           ? sink : nullptr;
+                return !destination_error && (policy == redirect_policy::always || same_origin(target, destination));
             };
-            auto reply = sink ? state_->backend->send(outgoing, select, limit) : state_->backend->send(outgoing, limit);
+            core::text::string collected;
+#if RAINY_HAS_COMPRESSION
+            bool decoding = false;
+            std::size_t decoded_total = 0;
+            core::memory::nebula_ptr<implements::inflate_stream> inflater;
+            const auto ensure_inflater = [&]() -> std::error_code {
+                if (inflater) {
+                    return {};
+                }
+                try {
+                    inflater = core::memory::make_nebula<implements::inflate_stream>(implements::gzip_window_bits);
+                } catch (...) {
+                    return std::make_error_code(std::errc::not_enough_memory);
+                }
+                return inflater ? inflater->error() : std::make_error_code(std::errc::not_enough_memory);
+            };
+#endif
+            body_sink output = [&](const core::text::string_view bytes) -> std::error_code {
+                if (sink) {
+                    return implements::push_body(*sink, bytes);
+                }
+                collected.append(bytes.data(), bytes.size());
+                return {};
+            };
+#if RAINY_HAS_COMPRESSION
+            body_sink decoding_sink = [&](const core::text::string_view bytes) -> std::error_code {
+                if (!decoding) {
+                    return output(bytes);
+                }
+                if (const auto error = ensure_inflater()) {
+                    return error;
+                }
+                return inflater->write(bytes, output, state_->options.max_decoded_body_size, decoded_total);
+            };
+#endif
+            implements::select_body_sink select = [&](const response &value) -> body_sink * {
+                if (followable(value)) {
+                    return nullptr;
+                }
+                if (!state_->options.auto_decompress) {
+                    return sink;
+                }
+#if RAINY_HAS_COMPRESSION
+                const auto status = static_cast<unsigned int>(value.status());
+                bool content_range = false;
+                for (const auto &field: value.headers()) {
+                    if (implements::ascii_iequals(field.name, "Content-Range")) {
+                        content_range = true;
+                        break;
+                    }
+                }
+                decoding = message.method() != "HEAD" && status >= 200 && status != 204 && status != 205 && status != 206 &&
+                           status != 304 && !content_range && implements::response_uses_single_gzip(value);
+                return &decoding_sink;
+#else
+                return sink;
+#endif
+            };
+            auto reply = state_->options.auto_decompress
+                             ? state_->backend->send(outgoing, select, limit)
+                             : (sink ? state_->backend->send(outgoing, select, limit) : state_->backend->send(outgoing, limit));
+            if (reply && state_->options.auto_decompress && !followable(*reply)) {
+#if RAINY_HAS_COMPRESSION
+                if (decoding) {
+                    if (const auto error = ensure_inflater()) {
+                        return error;
+                    }
+                    if (const auto error = inflater->finish(output, state_->options.max_decoded_body_size, decoded_total)) {
+                        return error;
+                    }
+                    implements::remove_consumed_content_encoding(*reply);
+                }
+#endif
+                if (!sink) {
+                    (*reply).body(collected);
+                }
+            }
             if (!reply || policy == redirect_policy::never || !is_redirect(reply->status())) {
                 return reply;
             }

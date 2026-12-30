@@ -87,6 +87,26 @@ namespace rainy::networking::http {
          * @brief 限制响应源产生的总字节数。零表示不限。
          */
         std::size_t max_response_body_size{0};
+        /**
+         * \lang english
+         * @brief Enables negotiated gzip response compression when RAINY_HAS_COMPRESSION is set.
+         * Responses with a strong ETag retain their original encoding and validator. If the client
+         * rejects that encoding, the server returns 406. Weak ETags do not prevent compression.
+         *
+         * \lang simp-chinese
+         * @brief 在设置 RAINY_HAS_COMPRESSION 时启用协商式 gzip 响应压缩。
+         * 带强 ETag 的响应保留原始编码和验证器，跳过自动压缩。客户端拒绝该编码时返回 406。
+         * 弱 ETag 不影响压缩协商。
+         */
+        bool enable_compression{false};
+        /**
+         * \lang english
+         * @brief Minimum buffered body size for compression. Streaming sources skip this size check.
+         *
+         * \lang simp-chinese
+         * @brief 可压缩的缓冲正文最小字节数。流式源跳过此大小检查。
+         */
+        std::size_t compression_min_size{1024};
     };
 }
 

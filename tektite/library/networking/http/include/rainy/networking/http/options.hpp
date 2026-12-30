@@ -20,6 +20,10 @@
 #include <cstdint>
 #include <rainy/core/text/string.hpp>
 
+#ifndef RAINY_HAS_COMPRESSION
+#define RAINY_HAS_COMPRESSION 0
+#endif
+
 namespace rainy::networking::http {
     /**
      * \lang english

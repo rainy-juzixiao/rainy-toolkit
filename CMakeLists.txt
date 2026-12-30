@@ -27,6 +27,7 @@ option(RAINY_USING_UTF8_OUTPUT_FOR_MSVC "Use utf-8 encoding for output. Reason: 
 option(RAINY_USE_NODE_ADDON "Enable integration with node-addon-api (N-API)" off)
 option(RAINY_USE_CXX26_REFLECTION_TS "Allows rainy-toolkit to use reflection ts of c++ 26 features for meta library" ON)
 option(RAINY_USE_CROSSCOMPILE "Enable cross compilation" OFF)
+option(RAINY_ENABLE_COMPRESSION "Enable optional HTTP gzip content coding with zlib." OFF)
 set(RAINY_SIMD_ISA "auto" CACHE STRING
         "SIMD instruction set acceleration resolved against the compiler target. x86: auto/none/sse4.2/avx/avx2/avx512, arm64: auto/none/neon")
 set_property(CACHE RAINY_SIMD_ISA PROPERTY STRINGS
