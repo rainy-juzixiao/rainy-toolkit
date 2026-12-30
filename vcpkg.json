@@ -1,6 +1,21 @@
 {
   "name": "rainy-toolkit",
   "dependencies": [
-    "openssl"
+    "openssl",
+    {
+      "name": "ngtcp2",
+      "features": [
+        "openssl"
+      ],
+      "version>=": "1.24.0"
+    },
+    {
+      "name": "nghttp3",
+      "version>=": "1.12.0"
+    },
+    {
+      "name": "pkgconf",
+      "host": true
+    }
   ]
 }
