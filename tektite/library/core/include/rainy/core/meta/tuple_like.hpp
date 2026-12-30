@@ -844,7 +844,7 @@ namespace rainy::core::meta::implements {
                          return std::meta::offset_of(m).bytes;
                      }
                  }
-                 return utility::numeric_limits<std::size_t>::max();
+                 return (utility::numeric_limits<std::size_t>::max)();
              }()),
              ...);
         }(type_traits::helper::make_index_sequence<count>{});

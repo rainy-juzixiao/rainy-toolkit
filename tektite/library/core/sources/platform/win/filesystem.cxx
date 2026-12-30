@@ -23,9 +23,6 @@
 #include <cstdint>
 #include <cstring>
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <aclapi.h>
 #include <fileapi.h>
 #include <sddl.h>

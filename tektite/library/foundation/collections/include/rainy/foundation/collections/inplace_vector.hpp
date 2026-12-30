@@ -1135,7 +1135,7 @@ namespace rainy::foundation::collections {
                                                        Fx &&func) -> auto {
         using type = decltype(utility::invoke(utility::forward<Fx>(func), left[0], right[0]));
         inplace_vector<type, N> arr;
-        for (decltype(left.size()) i = 0; i < core::algorithm::min(left.size(), right.size()); ++i) {
+        for (decltype(left.size()) i = 0; i < (core::algorithm::min)(left.size(), right.size()); ++i) {
             arr.emplace_back(utility::invoke(utility::forward<Fx>(func), left[i], right[i]));
         }
         return arr;

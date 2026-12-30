@@ -148,10 +148,10 @@ TEST_CASE("yaml dump - mapping inside an array", "[willow][yaml][dump]") {
 }
 
 TEST_CASE("yaml dump - extreme integers", "[willow][yaml][dump]") {
-    REQUIRE(yaml::dump(yaml::facade<document>(std::numeric_limits<std::int32_t>::min())) == "-2147483648\n");
-    REQUIRE(yaml::dump(yaml::facade<document>(std::numeric_limits<std::int32_t>::max())) == "2147483647\n");
-    REQUIRE(yaml::dump(yaml::facade<document64>(std::numeric_limits<std::int64_t>::min())) == "-9223372036854775808\n");
-    REQUIRE(yaml::dump(yaml::facade<document64>(std::numeric_limits<std::int64_t>::max())) == "9223372036854775807\n");
+    REQUIRE(yaml::dump(yaml::facade<document>((std::numeric_limits<std::int32_t>::min)())) == "-2147483648\n");
+    REQUIRE(yaml::dump(yaml::facade<document>((std::numeric_limits<std::int32_t>::max)())) == "2147483647\n");
+    REQUIRE(yaml::dump(yaml::facade<document64>((std::numeric_limits<std::int64_t>::min)())) == "-9223372036854775808\n");
+    REQUIRE(yaml::dump(yaml::facade<document64>((std::numeric_limits<std::int64_t>::max)())) == "9223372036854775807\n");
 }
 
 TEST_CASE("yaml dump - float precision is passed to to_chars", "[willow][yaml][dump]") {

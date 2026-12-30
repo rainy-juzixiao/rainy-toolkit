@@ -628,7 +628,7 @@ namespace rainy::core {
 
     template <typename Ty, typename Abi>
     RAINY_CONSTEXPR26 Ty reduce_min(const basic_vec<Ty, Abi> &val, const typename basic_vec<Ty, Abi>::mask_type &mask) noexcept {
-        Ty result = utility::numeric_limits<Ty>::max();
+        Ty result = (utility::numeric_limits<Ty>::max)();
         for (simd_size_type i = 0; i < simd_size_v<Ty, Abi>; ++i) {
             if (mask[i] && val[i] < result) {
                 result = val[i];
@@ -663,13 +663,13 @@ namespace rainy::core {
     }
 
     template <typename Ty, typename Abi>
-    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> min(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept {
+    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> (min)(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept {
         return basic_vec<Ty, Abi>{implements::simd_ops<Ty, Abi>::min_reg(static_cast<typename basic_vec<Ty, Abi>::register_type>(a),
                                                                          static_cast<typename basic_vec<Ty, Abi>::register_type>(b))};
     }
 
     template <typename Ty, typename Abi>
-    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> max(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept {
+    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> (max)(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept {
         return basic_vec<Ty, Abi>{implements::simd_ops<Ty, Abi>::max_reg(static_cast<typename basic_vec<Ty, Abi>::register_type>(a),
                                                                          static_cast<typename basic_vec<Ty, Abi>::register_type>(b))};
     }
@@ -677,7 +677,7 @@ namespace rainy::core {
     template <typename Ty, typename Abi>
     RAINY_CONSTEXPR26 container::pair<basic_vec<Ty, Abi>, basic_vec<Ty, Abi>> minmax(const basic_vec<Ty, Abi> &a,
                                                                                      const basic_vec<Ty, Abi> &b) noexcept {
-        return container::pair<basic_vec<Ty, Abi>, basic_vec<Ty, Abi>>(min(a, b), max(a, b));
+        return container::pair<basic_vec<Ty, Abi>, basic_vec<Ty, Abi>>((min)(a, b), (max)(a, b));
     }
 
     template <typename Ty, typename Abi>

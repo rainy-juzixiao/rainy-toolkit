@@ -161,7 +161,7 @@ namespace rainy::core::text {
          */
         RAINY_NODISCARD constexpr std::size_t max_size() const noexcept {
             constexpr std::size_t max_by_type = static_cast<std::size_t>(-1) / sizeof(value_type);
-            constexpr std::size_t max_by_diff = static_cast<std::size_t>(utility::numeric_limits<std::ptrdiff_t>::max());
+            constexpr std::size_t max_by_diff = static_cast<std::size_t>((utility::numeric_limits<std::ptrdiff_t>::max)());
             return max_by_type < max_by_diff ? max_by_type : max_by_diff;
         }
 

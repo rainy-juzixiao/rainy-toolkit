@@ -54,89 +54,89 @@ TEST_CASE("Integer to_chars - All signed types boundaries", "[to_chars][integer]
 
     SECTION("Testing char boundaries") {
         SECTION("signed char min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed char>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed char>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed char>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed char>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
 
         SECTION("unsigned char min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned char>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned char>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned char>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned char>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
 
         SECTION("char min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<char>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<char>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<char>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<char>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
     }
 
     SECTION("Testing short boundaries") {
         SECTION("signed short min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed short>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed short>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed short>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed short>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
 
         SECTION("unsigned short min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned short>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned short>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned short>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned short>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
     }
 
     SECTION("Testing int boundaries") {
         SECTION("signed int min/max/zero") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed int>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed int>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed int>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed int>::max)());
             REQUIRE(r2.ec == std::errc{});
             auto r3 = to_chars(buffer, buffer + sizeof(buffer), 0);
             REQUIRE(r3.ec == std::errc{});
         }
 
         SECTION("unsigned int min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned int>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned int>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned int>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned int>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
     }
 
     SECTION("Testing long boundaries") {
         SECTION("signed long min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed long>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed long>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed long>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed long>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
 
         SECTION("unsigned long min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned long>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned long>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned long>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned long>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
     }
 
     SECTION("Testing long long boundaries") {
         SECTION("signed long long min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed long long>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed long long>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<signed long long>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<signed long long>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
 
         SECTION("unsigned long long min/max") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned long long>::min());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned long long>::min)());
             REQUIRE(r1.ec == std::errc{});
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<unsigned long long>::max());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<unsigned long long>::max)());
             REQUIRE(r2.ec == std::errc{});
         }
     }
@@ -880,12 +880,12 @@ TEST_CASE("Float to_chars - Extreme magnitude values", "[to_chars][float][magnit
 
     SECTION("Testing float boundaries") {
         SECTION("Maximum float") {
-            auto r = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<float>::max());
+            auto r = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<float>::max)());
             REQUIRE(r.ec == std::errc{});
         }
 
         SECTION("Minimum positive normalized float") {
-            auto r = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<float>::min());
+            auto r = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<float>::min)());
             REQUIRE(r.ec == std::errc{});
         }
 
@@ -907,12 +907,12 @@ TEST_CASE("Float to_chars - Extreme magnitude values", "[to_chars][float][magnit
 
     SECTION("Testing double boundaries") {
         SECTION("Maximum double") {
-            auto r = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<double>::max());
+            auto r = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<double>::max)());
             REQUIRE(r.ec == std::errc{});
         }
 
         SECTION("Minimum positive double") {
-            auto r = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<double>::min());
+            auto r = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<double>::min)());
             REQUIRE(r.ec == std::errc{});
         }
 
@@ -929,10 +929,10 @@ TEST_CASE("Float to_chars - Extreme magnitude values", "[to_chars][float][magnit
 
     SECTION("Testing long double boundaries") {
         SECTION("All boundary values") {
-            auto r1 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<long double>::max());
+            auto r1 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<long double>::max)());
             REQUIRE(r1.ec == std::errc{});
 
-            auto r2 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<long double>::min());
+            auto r2 = to_chars(buffer, buffer + sizeof(buffer), (std::numeric_limits<long double>::min)());
             REQUIRE(r2.ec == std::errc{});
 
             auto r3 = to_chars(buffer, buffer + sizeof(buffer), std::numeric_limits<long double>::denorm_min());
@@ -1802,7 +1802,7 @@ TEST_CASE("Round-trip conversion - Integer extremes", "[roundtrip][integer]") {
 
     SECTION("Round-tripping all integer types at boundaries") {
         SECTION("signed char boundaries") {
-            constexpr signed char orig1 = std::numeric_limits<signed char>::min();
+            constexpr signed char orig1 = (std::numeric_limits<signed char>::min)();
             auto r1 = to_chars(buffer, buffer + sizeof(buffer), orig1);
             signed char parsed1 = 0;
             auto r2 = from_chars(buffer, r1.ptr, parsed1);
@@ -1818,7 +1818,7 @@ TEST_CASE("Round-trip conversion - Integer extremes", "[roundtrip][integer]") {
         }
 
         SECTION("unsigned long long max") {
-            constexpr unsigned long long orig = std::numeric_limits<unsigned long long>::max();
+            constexpr unsigned long long orig = (std::numeric_limits<unsigned long long>::max)();
             auto r1 = to_chars(buffer, buffer + sizeof(buffer), orig);
             unsigned long long parsed = 0;
             auto r2 = from_chars(buffer, r1.ptr, parsed);
@@ -1827,14 +1827,14 @@ TEST_CASE("Round-trip conversion - Integer extremes", "[roundtrip][integer]") {
         }
 
         SECTION("signed long long min/max") {
-            constexpr long long orig_min = std::numeric_limits<long long>::min();
+            constexpr long long orig_min = (std::numeric_limits<long long>::min)();
             auto r1 = to_chars(buffer, buffer + sizeof(buffer), orig_min);
             long long parsed = 0;
             auto r2 = from_chars(buffer, r1.ptr, parsed);
             REQUIRE(r2.ec == std::errc{});
             REQUIRE(parsed == orig_min);
 
-            constexpr long long orig_max = std::numeric_limits<long long>::max();
+            constexpr long long orig_max = (std::numeric_limits<long long>::max)();
             r1 = to_chars(buffer, buffer + sizeof(buffer), orig_max);
             parsed = 0;
             r2 = from_chars(buffer, r1.ptr, parsed);

@@ -16,9 +16,6 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <cstring>
 #include <rainy/foundation/io/network/implements/addr.hpp>
 #include <system_error>

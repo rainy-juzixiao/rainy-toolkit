@@ -42,7 +42,7 @@ namespace rainy::core::algorithm {
      * @return 较小的值
      */
     template <typename Ty, typename Comp>
-    RAINY_NODISCARD constexpr rain_fn min(const Ty &left, const Ty &right, Comp comp) -> const Ty & {
+    RAINY_NODISCARD constexpr rain_fn(min)(const Ty &left, const Ty &right, Comp comp) -> const Ty & {
         return comp(right, left) ? right : left;
     }
 
@@ -54,8 +54,8 @@ namespace rainy::core::algorithm {
      * @brief 返回两个值中较小的一个（operator<）。
      */
     template <typename Ty>
-    RAINY_NODISCARD constexpr rain_fn min(const Ty &left, const Ty &right) -> const Ty & {
-        return core::algorithm::min(left, right, [](const Ty &l, const Ty &r) { return l < r; });
+    RAINY_NODISCARD constexpr rain_fn(min)(const Ty &left, const Ty &right) -> const Ty & {
+        return (core::algorithm::min)(left, right, [](const Ty &l, const Ty &r) { return l < r; });
     }
 
     /**
@@ -66,7 +66,7 @@ namespace rainy::core::algorithm {
      * @brief 返回两个值中较大的一个。
      */
     template <typename Ty, typename Comp>
-    RAINY_NODISCARD constexpr rain_fn max(const Ty &left, const Ty &right, Comp comp) -> const Ty & {
+    RAINY_NODISCARD constexpr rain_fn(max)(const Ty &left, const Ty &right, Comp comp) -> const Ty & {
         return comp(left, right) ? right : left;
     }
 
@@ -78,8 +78,8 @@ namespace rainy::core::algorithm {
      * @brief 返回两个值中较大的一个（operator<）。
      */
     template <typename Ty>
-    RAINY_NODISCARD constexpr rain_fn max(const Ty &left, const Ty &right) -> const Ty & {
-        return core::algorithm::max(left, right, [](const Ty &l, const Ty &r) { return l < r; });
+    RAINY_NODISCARD constexpr rain_fn(max)(const Ty &left, const Ty &right) -> const Ty & {
+        return (core::algorithm::max)(left, right, [](const Ty &l, const Ty &r) { return l < r; });
     }
 
     /**

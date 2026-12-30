@@ -370,7 +370,7 @@ namespace rainy::core::implements {
             last_colon = 0;
         }
 
-        auto last_sep = (std::max) ({last_dot, last_arrow, last_colon});
+        auto last_sep = (core::max)((core::max)(last_dot, last_arrow), last_colon);
 
         if (last_sep != 0) {
             auto sep_len = (last_sep == last_arrow || last_sep == last_colon) ? 2 : 1;

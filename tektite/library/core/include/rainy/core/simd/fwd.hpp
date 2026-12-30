@@ -369,9 +369,9 @@ namespace rainy::core {
 
     // [simd.alg], Algorithms
     template <typename Ty, typename Abi>
-    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> min(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept;
+    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> (min)(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept;
     template <typename Ty, typename Abi>
-    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> max(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept;
+    RAINY_CONSTEXPR26 basic_vec<Ty, Abi> (max)(const basic_vec<Ty, Abi> &a, const basic_vec<Ty, Abi> &b) noexcept;
     template <typename Ty, typename Abi>
     RAINY_CONSTEXPR26 container::pair<basic_vec<Ty, Abi>, basic_vec<Ty, Abi>> minmax(const basic_vec<Ty, Abi> &a,
                                                                                const basic_vec<Ty, Abi> &b) noexcept;

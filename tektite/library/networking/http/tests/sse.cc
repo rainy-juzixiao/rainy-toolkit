@@ -198,13 +198,13 @@ TEST_CASE("SSE encodes canonical field order and round-trips multiline payloads"
     REQUIRE(out.size() == 1);
     check_event(out[0], input);
 
-    const sse::event maximum{"message", "x", "", milliseconds::max()};
+    const sse::event maximum{"message", "x", "", (milliseconds::max)()};
     const auto max_wire = sse::encode(maximum, error);
     REQUIRE_FALSE(error);
     decoder.feed(max_wire, out, error);
     REQUIRE_FALSE(error);
     REQUIRE(out.size() == 2);
-    CHECK(out.back().retry == milliseconds::max());
+    CHECK(out.back().retry == (milliseconds::max)());
 
     const auto empty = sse::encode({"named", "", "new-id"}, error);
     REQUIRE_FALSE(error);

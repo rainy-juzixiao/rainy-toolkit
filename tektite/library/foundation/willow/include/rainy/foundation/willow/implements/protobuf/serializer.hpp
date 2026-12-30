@@ -166,7 +166,7 @@ namespace rainy::foundation::willow::protobuf::implements {
                 throw_protobuf_serialize_error("int32 requires integer document");
             }
             const auto raw = static_cast<std::int64_t>(node.as_integer());
-            if (raw < utility::numeric_limits<std::int32_t>::min() || raw > utility::numeric_limits<std::int32_t>::max()) {
+            if (raw < (utility::numeric_limits<std::int32_t>::min)() || raw > (utility::numeric_limits<std::int32_t>::max)()) {
                 throw_protobuf_serialize_error("int32 value out of range");
             }
             encode_varint(static_cast<std::uint64_t>(raw), out);
@@ -180,7 +180,7 @@ namespace rainy::foundation::willow::protobuf::implements {
                 throw_protobuf_serialize_error("uint32 requires integer document");
             }
             const auto raw = static_cast<std::int64_t>(node.as_integer());
-            if (raw < 0 || protobuf_cmp_greater(raw ,utility::numeric_limits<std::uint32_t>::max())) {
+            if (raw < 0 || protobuf_cmp_greater(raw ,(utility::numeric_limits<std::uint32_t>::max)())) {
                 throw_protobuf_serialize_error("uint32 value out of range");
             }
             encode_varint(static_cast<std::uint64_t>(raw), out);
@@ -198,7 +198,7 @@ namespace rainy::foundation::willow::protobuf::implements {
                 throw_protobuf_serialize_error("sint32 requires integer document");
             }
             const auto raw = static_cast<std::int64_t>(node.as_integer());
-            if (raw < utility::numeric_limits<std::int32_t>::min() || raw > utility::numeric_limits<std::int32_t>::max()) {
+            if (raw < (utility::numeric_limits<std::int32_t>::min)() || raw > (utility::numeric_limits<std::int32_t>::max)()) {
                 throw_protobuf_serialize_error("sint32 value out of range");
             }
             encode_varint(encode_zigzag32(static_cast<std::int32_t>(raw)), out);
@@ -218,7 +218,7 @@ namespace rainy::foundation::willow::protobuf::implements {
                 throw_protobuf_serialize_error("fixed32 requires integer document");
             }
             const auto raw = static_cast<std::int64_t>(node.as_integer());
-            if (raw < 0 || protobuf_cmp_greater(raw ,utility::numeric_limits<std::uint32_t>::max())) {
+            if (raw < 0 || protobuf_cmp_greater(raw ,(utility::numeric_limits<std::uint32_t>::max)())) {
                 throw_protobuf_serialize_error("fixed32 value out of range");
             }
             encode_fixed32(static_cast<std::uint32_t>(raw), out);
@@ -227,7 +227,7 @@ namespace rainy::foundation::willow::protobuf::implements {
                 throw_protobuf_serialize_error("sfixed32 requires integer document");
             }
             const auto raw = static_cast<std::int64_t>(node.as_integer());
-            if (raw < utility::numeric_limits<std::int32_t>::min() || raw > utility::numeric_limits<std::int32_t>::max()) {
+            if (raw < (utility::numeric_limits<std::int32_t>::min)() || raw > (utility::numeric_limits<std::int32_t>::max)()) {
                 throw_protobuf_serialize_error("sfixed32 value out of range");
             }
             const auto narrowed = static_cast<std::int32_t>(raw);

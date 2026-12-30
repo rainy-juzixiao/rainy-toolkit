@@ -17,10 +17,6 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include <rainy/core/text/string.hpp>
 #include <rainy/foundation/io/ipc/implements/shared_memory_impl.hpp>
 #include <windows.h>

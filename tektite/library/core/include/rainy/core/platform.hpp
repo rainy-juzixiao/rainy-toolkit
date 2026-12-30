@@ -928,6 +928,300 @@ namespace rainy::type_traits::implements {
     }
 }
 
+namespace rainy::core {
+    /**
+     * \lang english
+     * @brief Finds the largest element in a range.
+     * @tparam Iter Iterator type
+     * @param first Iterator to the beginning of the range
+     * @param end Iterator to the end of the range
+     * @return Iterator to the largest element, or end if range is empty
+     *
+     * \lang simp-chinese
+     * @brief 查找范围中的最大元素。
+     * @tparam Iter 迭代器类型
+     * @param first 指向范围起始的迭代器
+     * @param end 指向范围末尾的迭代器
+     * @return 指向最大元素的迭代器，如果范围为空则返回end
+     */
+    template <typename Iter>
+    RAINY_CONSTEXPR rain_fn max_element(Iter first, Iter end) -> Iter {
+        if (first == end) {
+            return end;
+        }
+        Iter largest = first;
+        while (++first != end) {
+            if (*largest < *first) {
+                largest = first;
+            }
+        }
+        return largest;
+    }
+
+    /**
+     * \lang english
+     * @brief Finds the largest element in a range using a custom comparison.
+     * @tparam Iter Iterator type
+     * @tparam Pred Binary predicate type (bool pred(const Ty&, const Ty&))
+     * @param first Iterator to the beginning of the range
+     * @param end Iterator to the end of the range
+     * @param pred Comparison function object that returns true if the first argument is less than the second
+     * @return Iterator to the largest element, or end if range is empty
+     *
+     * \lang simp-chinese
+     * @brief 使用自定义比较查找范围中的最大元素。
+     * @tparam Iter 迭代器类型
+     * @tparam Pred 二元谓词类型
+     * @param first 指向范围起始的迭代器
+     * @param end 指向范围末尾的迭代器
+     * @param pred 比较函数对象，如果第一个参数小于第二个参数则返回true
+     * @return 指向最大元素的迭代器，如果范围为空则返回end
+     */
+    template <typename Iter, typename Pred>
+    RAINY_CONSTEXPR rain_fn max_element(Iter first, Iter end, Pred pred) -> Iter {
+        if (first == end) {
+            return end;
+        }
+        Iter largest = first;
+        while (++first != end) {
+            if (pred(*largest, *first)) {
+                largest = first;
+            }
+        }
+        return largest;
+    }
+
+    /**
+     * \lang english
+     * @brief Finds the smallest element in a range.
+     * @tparam Iter Iterator type
+     * @param first Iterator to the beginning of the range
+     * @param end Iterator to the end of the range
+     * @return Iterator to the smallest element, or end if range is empty
+     *
+     * \lang simp-chinese
+     * @brief 查找范围中的最小元素。
+     * @tparam Iter 迭代器类型
+     * @param first 指向范围起始的迭代器
+     * @param end 指向范围末尾的迭代器
+     * @return 指向最小元素的迭代器，如果范围为空则返回end
+     */
+    template <typename Iter>
+    RAINY_CONSTEXPR rain_fn min_element(Iter first, Iter end) -> Iter {
+        if (first == end) {
+            return end;
+        }
+        Iter smallest = first;
+        while (++first != end) {
+            if (*first < *smallest) {
+                smallest = first;
+            }
+        }
+        return smallest;
+    }
+
+    /**
+     * \lang english
+     * @brief Finds the smallest element in a range using a custom comparison.
+     * @tparam Iter Iterator type
+     * @tparam Pred Binary predicate type (bool pred(const Ty&, const Ty&))
+     * @param first Iterator to the beginning of the range
+     * @param end Iterator to the end of the range
+     * @param pred Comparison function object that returns true if the first argument is less than the second
+     * @return Iterator to the smallest element, or end if range is empty
+     *
+     * \lang simp-chinese
+     * @brief 使用自定义比较查找范围中的最小元素。
+     * @tparam Iter 迭代器类型
+     * @tparam Pred 二元谓词类型
+     * @param first 指向范围起始的迭代器
+     * @param end 指向范围末尾的迭代器
+     * @param pred 比较函数对象，如果第一个参数小于第二个参数则返回true
+     * @return 指向最小元素的迭代器，如果范围为空则返回end
+     */
+    template <typename Iter, typename Pred>
+    RAINY_CONSTEXPR rain_fn min_element(Iter first, Iter end, Pred pred) -> Iter {
+        if (first == end) {
+            return end;
+        }
+        Iter smallest = first;
+        while (++first != end) {
+            if (pred(*first, *smallest)) {
+                smallest = first;
+            }
+        }
+        return smallest;
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the larger of two values.
+     * @tparam Ty Type of the values
+     * @param a First value
+     * @param b Second value
+     * @return const reference to the larger value
+     *
+     * \lang simp-chinese
+     * @brief 返回两个值中的较大者。
+     * @tparam Ty 值的类型
+     * @param a 第一个值
+     * @param b 第二个值
+     * @return 较大值的常量引用
+     */
+    template <typename Ty>
+    RAINY_CONSTEXPR rain_fn(max)(const Ty &a, const Ty &b) -> const Ty & {
+        return (a < b) ? b : a; // NOLINT
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the larger of two values using a custom comparison.
+     * @tparam Ty Type of the values
+     * @tparam Pred Binary predicate type
+     * @param a First value
+     * @param b Second value
+     * @param comp Comparison function object that returns true if a is less than b
+     * @return const reference to the larger value
+     *
+     * \lang simp-chinese
+     * @brief 使用自定义比较返回两个值中的较大者。
+     * @tparam Ty 值的类型
+     * @tparam Pred 二元谓词类型
+     * @param a 第一个值
+     * @param b 第二个值
+     * @param comp 比较函数对象，如果 a 小于 b 则返回 true
+     * @return 较大值的常量引用
+     */
+    template <typename Ty, typename Pred>
+    RAINY_CONSTEXPR rain_fn(max)(const Ty &a, const Ty &b, Pred comp) -> const Ty & {
+        return (comp(a, b)) ? b : a; // NOLINT
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the largest value in an initializer list.
+     * @tparam Ty Type of the values
+     * @param ilist Initializer list of values
+     * @return The largest value
+     *
+     * \lang simp-chinese
+     * @brief 返回初始化列表中的最大值。
+     * @tparam Ty 值的类型
+     * @param ilist 值的初始化列表
+     * @return 最大值
+     */
+    template <typename Ty>
+    RAINY_CONSTEXPR rain_fn(max)(std::initializer_list<Ty> ilist) -> Ty {
+        return *(max_element(ilist.begin(), ilist.end()));
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the largest value in an initializer list using a custom comparison.
+     * @tparam Ty Type of the values
+     * @tparam Pred Binary predicate type
+     * @param ilist Initializer list of values
+     * @param pred Comparison function object
+     * @return The largest value
+     *
+     * \lang simp-chinese
+     * @brief 使用自定义比较返回初始化列表中的最大值。
+     * @tparam Ty 值的类型
+     * @tparam Pred 二元谓词类型
+     * @param ilist 值的初始化列表
+     * @param pred 比较函数对象
+     * @return 最大值
+     */
+    template <typename Ty, typename Pred>
+    RAINY_CONSTEXPR rain_fn(max)(std::initializer_list<Ty> ilist, Pred pred) -> Ty {
+        return *(max_element(ilist.begin(), ilist.end(), pred));
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the smaller of two values.
+     * @tparam Ty Type of the values
+     * @param a First value
+     * @param b Second value
+     * @return const reference to the smaller value
+     *
+     * \lang simp-chinese
+     * @brief 返回两个值中的较小者。
+     * @tparam Ty 值的类型
+     * @param a 第一个值
+     * @param b 第二个值
+     * @return 较小值的常量引用
+     */
+    template <typename Ty>
+    RAINY_CONSTEXPR rain_fn(min)(const Ty &a, const Ty &b) -> const Ty & {
+        return (a < b) ? a : b;
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the smaller of two values using a custom comparison.
+     * @tparam Ty Type of the values
+     * @tparam Pred Binary predicate type
+     * @param a First value
+     * @param b Second value
+     * @param comp Comparison function object that returns true if a is less than b
+     * @return const reference to the smaller value
+     *
+     * \lang simp-chinese
+     * @brief 使用自定义比较返回两个值中的较小者。
+     * @tparam Ty 值的类型
+     * @tparam Pred 二元谓词类型
+     * @param a 第一个值
+     * @param b 第二个值
+     * @param comp 比较函数对象，如果 a 小于 b 则返回 true
+     * @return 较小值的常量引用
+     */
+    template <typename Ty, typename Pred>
+    RAINY_CONSTEXPR rain_fn(min)(const Ty &a, const Ty &b, Pred comp) -> const Ty & {
+        return (comp(a, b)) ? a : b;
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the smallest value in an initializer list.
+     * @tparam Ty Type of the values
+     * @param ilist Initializer list of values
+     * @return The smallest value
+     *
+     * \lang simp-chinese
+     * @brief 返回初始化列表中的最小值。
+     * @tparam Ty 值的类型
+     * @param ilist 值的初始化列表
+     * @return 最小值
+     */
+    template <typename Ty>
+    RAINY_CONSTEXPR rain_fn(min)(std::initializer_list<Ty> ilist) -> Ty {
+        return *(min_element(ilist.begin(), ilist.end()));
+    }
+
+    /**
+     * \lang english
+     * @brief Returns the smallest value in an initializer list using a custom comparison.
+     * @tparam Ty Type of the values
+     * @tparam Pred Binary predicate type
+     * @param ilist Initializer list of values
+     * @param pred Comparison function object
+     * @return The smallest value
+     *
+     * \lang simp-chinese
+     * @brief 使用自定义比较返回初始化列表中的最小值。
+     * @tparam Ty 值的类型
+     * @tparam Pred 二元谓词类型
+     * @param ilist 值的初始化列表
+     * @param pred 比较函数对象
+     * @return 最小值
+     */
+    template <typename Ty, typename Pred>
+    RAINY_CONSTEXPR rain_fn(min)(std::initializer_list<Ty> ilist, Pred pred) -> Ty {
+        return *(min_element(ilist.begin(), ilist.end(), pred));
+    }
+}
+
 namespace rainy::core::builtin {
 #if RAINY_USING_AVX2 && RAINY_IS_X86_PLATFORM
     /**
@@ -1214,7 +1508,7 @@ namespace rainy::core::builtin {
      * 但不超过 `count` 字节。
      */
     RAINY_INLINE rain_fn fill_memory(void *dest, std::size_t count, const void *src, std::size_t src_count) -> void * {
-        return std::memcpy(dest, src, (std::min) (count, src_count));
+        return std::memcpy(dest, src, (core::min) (count, src_count));
     }
 
     /**
@@ -1244,7 +1538,7 @@ namespace rainy::core::builtin {
      */
     RAINY_INLINE rain_fn fill_memory(void *dest, std::size_t count, const void *src, std::size_t src_count, std::size_t src_offset)
         -> void * {
-        return std::memcpy(dest, static_cast<const char *>(src) + src_offset, std::min(count, src_count));
+        return std::memcpy(dest, static_cast<const char *>(src) + src_offset, (core::min)(count, src_count));
     }
 
     /**
@@ -1277,7 +1571,7 @@ namespace rainy::core::builtin {
     RAINY_INLINE rain_fn fill_memory(void *dest, std::size_t count, const void *src, std::size_t src_count, std::size_t src_offset,
                                      std::size_t dest_offset) -> void * {
         return std::memcpy(static_cast<char *>(dest) + dest_offset, static_cast<const char *>(src) + src_offset,
-                           std::min(count, src_count));
+                           (core::min)(count, src_count));
     }
 
     /**
@@ -2981,300 +3275,6 @@ namespace rainy::type_traits::helper {
         }
         result[current_result_idx] = '\0';
         return result;
-    }
-}
-
-namespace rainy::core {
-    /**
-     * \lang english
-     * @brief Finds the largest element in a range.
-     * @tparam Iter Iterator type
-     * @param first Iterator to the beginning of the range
-     * @param end Iterator to the end of the range
-     * @return Iterator to the largest element, or end if range is empty
-     *
-     * \lang simp-chinese
-     * @brief 查找范围中的最大元素。
-     * @tparam Iter 迭代器类型
-     * @param first 指向范围起始的迭代器
-     * @param end 指向范围末尾的迭代器
-     * @return 指向最大元素的迭代器，如果范围为空则返回end
-     */
-    template <typename Iter>
-    RAINY_CONSTEXPR rain_fn max_element(Iter first, Iter end) -> Iter {
-        if (first == end) {
-            return end;
-        }
-        Iter largest = first;
-        while (++first != end) {
-            if (*largest < *first) {
-                largest = first;
-            }
-        }
-        return largest;
-    }
-
-    /**
-     * \lang english
-     * @brief Finds the largest element in a range using a custom comparison.
-     * @tparam Iter Iterator type
-     * @tparam Pred Binary predicate type (bool pred(const Ty&, const Ty&))
-     * @param first Iterator to the beginning of the range
-     * @param end Iterator to the end of the range
-     * @param pred Comparison function object that returns true if the first argument is less than the second
-     * @return Iterator to the largest element, or end if range is empty
-     *
-     * \lang simp-chinese
-     * @brief 使用自定义比较查找范围中的最大元素。
-     * @tparam Iter 迭代器类型
-     * @tparam Pred 二元谓词类型
-     * @param first 指向范围起始的迭代器
-     * @param end 指向范围末尾的迭代器
-     * @param pred 比较函数对象，如果第一个参数小于第二个参数则返回true
-     * @return 指向最大元素的迭代器，如果范围为空则返回end
-     */
-    template <typename Iter, typename Pred>
-    RAINY_CONSTEXPR rain_fn max_element(Iter first, Iter end, Pred pred) -> Iter {
-        if (first == end) {
-            return end;
-        }
-        Iter largest = first;
-        while (++first != end) {
-            if (pred(*largest, *first)) {
-                largest = first;
-            }
-        }
-        return largest;
-    }
-
-    /**
-     * \lang english
-     * @brief Finds the smallest element in a range.
-     * @tparam Iter Iterator type
-     * @param first Iterator to the beginning of the range
-     * @param end Iterator to the end of the range
-     * @return Iterator to the smallest element, or end if range is empty
-     *
-     * \lang simp-chinese
-     * @brief 查找范围中的最小元素。
-     * @tparam Iter 迭代器类型
-     * @param first 指向范围起始的迭代器
-     * @param end 指向范围末尾的迭代器
-     * @return 指向最小元素的迭代器，如果范围为空则返回end
-     */
-    template <typename Iter>
-    RAINY_CONSTEXPR rain_fn min_element(Iter first, Iter end) -> Iter {
-        if (first == end) {
-            return end;
-        }
-        Iter smallest = first;
-        while (++first != end) {
-            if (*first < *smallest) {
-                smallest = first;
-            }
-        }
-        return smallest;
-    }
-
-    /**
-     * \lang english
-     * @brief Finds the smallest element in a range using a custom comparison.
-     * @tparam Iter Iterator type
-     * @tparam Pred Binary predicate type (bool pred(const Ty&, const Ty&))
-     * @param first Iterator to the beginning of the range
-     * @param end Iterator to the end of the range
-     * @param pred Comparison function object that returns true if the first argument is less than the second
-     * @return Iterator to the smallest element, or end if range is empty
-     *
-     * \lang simp-chinese
-     * @brief 使用自定义比较查找范围中的最小元素。
-     * @tparam Iter 迭代器类型
-     * @tparam Pred 二元谓词类型
-     * @param first 指向范围起始的迭代器
-     * @param end 指向范围末尾的迭代器
-     * @param pred 比较函数对象，如果第一个参数小于第二个参数则返回true
-     * @return 指向最小元素的迭代器，如果范围为空则返回end
-     */
-    template <typename Iter, typename Pred>
-    RAINY_CONSTEXPR rain_fn min_element(Iter first, Iter end, Pred pred) -> Iter {
-        if (first == end) {
-            return end;
-        }
-        Iter smallest = first;
-        while (++first != end) {
-            if (pred(*first, *smallest)) {
-                smallest = first;
-            }
-        }
-        return smallest;
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the larger of two values.
-     * @tparam Ty Type of the values
-     * @param a First value
-     * @param b Second value
-     * @return const reference to the larger value
-     *
-     * \lang simp-chinese
-     * @brief 返回两个值中的较大者。
-     * @tparam Ty 值的类型
-     * @param a 第一个值
-     * @param b 第二个值
-     * @return 较大值的常量引用
-     */
-    template <typename Ty>
-    RAINY_CONSTEXPR rain_fn(max)(const Ty &a, const Ty &b) -> const Ty & {
-        return (a < b) ? b : a; // NOLINT
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the larger of two values using a custom comparison.
-     * @tparam Ty Type of the values
-     * @tparam Pred Binary predicate type
-     * @param a First value
-     * @param b Second value
-     * @param comp Comparison function object that returns true if a is less than b
-     * @return const reference to the larger value
-     *
-     * \lang simp-chinese
-     * @brief 使用自定义比较返回两个值中的较大者。
-     * @tparam Ty 值的类型
-     * @tparam Pred 二元谓词类型
-     * @param a 第一个值
-     * @param b 第二个值
-     * @param comp 比较函数对象，如果 a 小于 b 则返回 true
-     * @return 较大值的常量引用
-     */
-    template <typename Ty, typename Pred>
-    RAINY_CONSTEXPR rain_fn(max)(const Ty &a, const Ty &b, Pred comp) -> const Ty & {
-        return (comp(a, b)) ? b : a; // NOLINT
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the largest value in an initializer list.
-     * @tparam Ty Type of the values
-     * @param ilist Initializer list of values
-     * @return The largest value
-     *
-     * \lang simp-chinese
-     * @brief 返回初始化列表中的最大值。
-     * @tparam Ty 值的类型
-     * @param ilist 值的初始化列表
-     * @return 最大值
-     */
-    template <typename Ty>
-    RAINY_CONSTEXPR rain_fn(max)(std::initializer_list<Ty> ilist) -> Ty {
-        return *(max_element(ilist.begin(), ilist.end()));
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the largest value in an initializer list using a custom comparison.
-     * @tparam Ty Type of the values
-     * @tparam Pred Binary predicate type
-     * @param ilist Initializer list of values
-     * @param pred Comparison function object
-     * @return The largest value
-     *
-     * \lang simp-chinese
-     * @brief 使用自定义比较返回初始化列表中的最大值。
-     * @tparam Ty 值的类型
-     * @tparam Pred 二元谓词类型
-     * @param ilist 值的初始化列表
-     * @param pred 比较函数对象
-     * @return 最大值
-     */
-    template <typename Ty, typename Pred>
-    RAINY_CONSTEXPR rain_fn(max)(std::initializer_list<Ty> ilist, Pred pred) -> Ty {
-        return *(max_element(ilist.begin(), ilist.end(), pred));
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the smaller of two values.
-     * @tparam Ty Type of the values
-     * @param a First value
-     * @param b Second value
-     * @return const reference to the smaller value
-     *
-     * \lang simp-chinese
-     * @brief 返回两个值中的较小者。
-     * @tparam Ty 值的类型
-     * @param a 第一个值
-     * @param b 第二个值
-     * @return 较小值的常量引用
-     */
-    template <typename Ty>
-    RAINY_CONSTEXPR rain_fn(min)(const Ty &a, const Ty &b) -> const Ty & {
-        return (a < b) ? a : b;
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the smaller of two values using a custom comparison.
-     * @tparam Ty Type of the values
-     * @tparam Pred Binary predicate type
-     * @param a First value
-     * @param b Second value
-     * @param comp Comparison function object that returns true if a is less than b
-     * @return const reference to the smaller value
-     *
-     * \lang simp-chinese
-     * @brief 使用自定义比较返回两个值中的较小者。
-     * @tparam Ty 值的类型
-     * @tparam Pred 二元谓词类型
-     * @param a 第一个值
-     * @param b 第二个值
-     * @param comp 比较函数对象，如果 a 小于 b 则返回 true
-     * @return 较小值的常量引用
-     */
-    template <typename Ty, typename Pred>
-    RAINY_CONSTEXPR rain_fn(min)(const Ty &a, const Ty &b, Pred comp) -> const Ty & {
-        return (comp(a, b)) ? a : b;
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the smallest value in an initializer list.
-     * @tparam Ty Type of the values
-     * @param ilist Initializer list of values
-     * @return The smallest value
-     *
-     * \lang simp-chinese
-     * @brief 返回初始化列表中的最小值。
-     * @tparam Ty 值的类型
-     * @param ilist 值的初始化列表
-     * @return 最小值
-     */
-    template <typename Ty>
-    RAINY_CONSTEXPR rain_fn(min)(std::initializer_list<Ty> ilist) -> Ty {
-        return *(min_element(ilist.begin(), ilist.end()));
-    }
-
-    /**
-     * \lang english
-     * @brief Returns the smallest value in an initializer list using a custom comparison.
-     * @tparam Ty Type of the values
-     * @tparam Pred Binary predicate type
-     * @param ilist Initializer list of values
-     * @param pred Comparison function object
-     * @return The smallest value
-     *
-     * \lang simp-chinese
-     * @brief 使用自定义比较返回初始化列表中的最小值。
-     * @tparam Ty 值的类型
-     * @tparam Pred 二元谓词类型
-     * @param ilist 值的初始化列表
-     * @param pred 比较函数对象
-     * @return 最小值
-     */
-    template <typename Ty, typename Pred>
-    RAINY_CONSTEXPR rain_fn(min)(std::initializer_list<Ty> ilist, Pred pred) -> Ty {
-        return *(min_element(ilist.begin(), ilist.end(), pred));
     }
 }
 

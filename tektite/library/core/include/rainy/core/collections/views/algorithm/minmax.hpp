@@ -64,8 +64,8 @@ namespace rainy::core::collections::views {
      * @brief 返回两个值中较小的一个。
      */
     template <typename Ty>
-    RAINY_NODISCARD constexpr auto min(const Ty &left, const Ty &right) -> const Ty & {
-        return core::algorithm::min(left, right);
+    RAINY_NODISCARD constexpr auto (min)(const Ty &left, const Ty &right) -> const Ty & {
+        return (core::algorithm::min)(left, right);
     }
 
     /**
@@ -76,8 +76,8 @@ namespace rainy::core::collections::views {
      * @brief 返回两个值中较大的一个。
      */
     template <typename Ty>
-    RAINY_NODISCARD constexpr auto max(const Ty &left, const Ty &right) -> const Ty & {
-        return core::algorithm::max(left, right);
+    RAINY_NODISCARD constexpr auto (max)(const Ty &left, const Ty &right) -> const Ty & {
+        return (core::algorithm::max)(left, right);
     }
 
     /**

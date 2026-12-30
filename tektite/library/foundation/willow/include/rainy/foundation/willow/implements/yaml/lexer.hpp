@@ -1436,7 +1436,7 @@ namespace rainy::foundation::willow::yaml::implements {
         }
 
         static constexpr std::uint64_t maximum_integer_magnitude() noexcept {
-            return static_cast<std::uint64_t>(utility::numeric_limits<integer_type>::max());
+            return static_cast<std::uint64_t>((utility::numeric_limits<integer_type>::max)());
         }
 
         static std::uint64_t hex_value(const char c) {

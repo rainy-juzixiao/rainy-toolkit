@@ -490,7 +490,7 @@ namespace rainy::foundation::io::net::ip {
                 net::implements::raw_endpoint raw;
                 raw.family = entry.family;
                 raw.size = entry.addr_size;
-                std::memcpy(raw.data, entry.addr_data, (std::min) (entry.addr_size, sizeof(raw.data)));
+                std::memcpy(raw.data, entry.addr_data, (core::min)(entry.addr_size, sizeof(raw.data)));
 
                 endpoint_type ep = endpoint_type::from_raw(raw);
                 results.push_back(value_type{ep, text::string_view{entry.canonical_name}, svc});

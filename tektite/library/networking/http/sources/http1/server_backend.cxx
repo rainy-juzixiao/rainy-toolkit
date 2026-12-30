@@ -296,7 +296,7 @@ namespace rainy::networking::http::http1 {
                 loop.start([&] {
                     try {
                         while (!stopping.load()) {
-                            auto stream = source.accept(stopping, implements::deadline::max(), error);
+                            auto stream = source.accept(stopping, (implements::deadline::max)(), error);
                             if (error) {
                                 break;
                             }
@@ -428,7 +428,7 @@ namespace rainy::networking::http::http1 {
             core::collections::vector<connection *> active;
             core::concurrency::atomic<bool> stopping{false};
             core::concurrency::atomic<bool> force{false};
-            implements::deadline shutdown_limit{implements::deadline::max()};
+            implements::deadline shutdown_limit{(implements::deadline::max)()};
             std::size_t workers{0};
             std::size_t busy_workers{0};
         };
@@ -509,7 +509,7 @@ namespace rainy::networking::http::http1 {
                 run->idle.clear();
                 const auto all_finished = [&] { return run->workers == 0; };
                 bool finished = true;
-                if (run->shutdown_limit == implements::deadline::max()) {
+                if (run->shutdown_limit == (implements::deadline::max)()) {
                     run->ready.wait(lock, all_finished);
                 } else {
                     finished = run->ready.wait_until(lock, run->shutdown_limit, all_finished);

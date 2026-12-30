@@ -36,7 +36,7 @@ namespace rainy::simd_tests {
                                        std::numeric_limits<double>::quiet_NaN(),
                                        std::numeric_limits<double>::denorm_min(),
                                        -std::numeric_limits<double>::denorm_min(),
-                                       std::numeric_limits<double>::max(),
+                                       (std::numeric_limits<double>::max)(),
                                        std::numeric_limits<double>::lowest(),
                                        0.5,
                                        -0.5,

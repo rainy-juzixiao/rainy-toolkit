@@ -260,7 +260,7 @@ namespace rainy::foundation::willow::protobuf::implements {
         if constexpr (type_traits::type_relations::is_same_v<Kind, proto::int32>) {
             static_assert(type_traits::composite_types::is_arithmetic_v<raw>, "int32 member requires an arithmetic type");
             const auto value = static_cast<std::int64_t>(member);
-            if (value < utility::numeric_limits<std::int32_t>::min() || value > utility::numeric_limits<std::int32_t>::max()) {
+            if (value < (utility::numeric_limits<std::int32_t>::min)() || value > (utility::numeric_limits<std::int32_t>::max)()) {
                 throw_protobuf_serialize_error("int32 value out of range");
             }
             encode_varint(static_cast<std::uint64_t>(value), out);
@@ -269,7 +269,7 @@ namespace rainy::foundation::willow::protobuf::implements {
             const auto value = static_cast<std::int64_t>(member);
             if constexpr (type_traits::properties::is_unsigned_v<raw>) {
                 if (static_cast<std::uint64_t>(member) >
-                    static_cast<std::uint64_t>(utility::numeric_limits<std::int64_t>::max())) {
+                    static_cast<std::uint64_t>((utility::numeric_limits<std::int64_t>::max)())) {
                     throw_protobuf_serialize_error("int64 value out of range");
                 }
             }
@@ -277,7 +277,7 @@ namespace rainy::foundation::willow::protobuf::implements {
         } else if constexpr (type_traits::type_relations::is_same_v<Kind, proto::uint32>) {
             static_assert(type_traits::composite_types::is_arithmetic_v<raw>, "uint32 member requires an arithmetic type");
             if (member < static_cast<raw>(0) ||
-                static_cast<std::uint64_t>(member) > utility::numeric_limits<std::uint32_t>::max()) {
+                static_cast<std::uint64_t>(member) > (utility::numeric_limits<std::uint32_t>::max)()) {
                 throw_protobuf_serialize_error("uint32 value out of range");
             }
             encode_varint(static_cast<std::uint64_t>(member), out);
@@ -290,7 +290,7 @@ namespace rainy::foundation::willow::protobuf::implements {
         } else if constexpr (type_traits::type_relations::is_same_v<Kind, proto::sint32>) {
             static_assert(type_traits::composite_types::is_arithmetic_v<raw>, "sint32 member requires an arithmetic type");
             const auto value = static_cast<std::int64_t>(member);
-            if (value < utility::numeric_limits<std::int32_t>::min() || value > utility::numeric_limits<std::int32_t>::max()) {
+            if (value < (utility::numeric_limits<std::int32_t>::min)() || value > (utility::numeric_limits<std::int32_t>::max)()) {
                 throw_protobuf_serialize_error("sint32 value out of range");
             }
             encode_varint(encode_zigzag32(static_cast<std::int32_t>(value)), out);
@@ -299,7 +299,7 @@ namespace rainy::foundation::willow::protobuf::implements {
             const auto value = static_cast<std::int64_t>(member);
             if constexpr (type_traits::properties::is_unsigned_v<raw>) {
                 if (static_cast<std::uint64_t>(member) >
-                    static_cast<std::uint64_t>(utility::numeric_limits<std::int64_t>::max())) {
+                    static_cast<std::uint64_t>((utility::numeric_limits<std::int64_t>::max)())) {
                     throw_protobuf_serialize_error("sint64 value out of range");
                 }
             }
@@ -310,14 +310,14 @@ namespace rainy::foundation::willow::protobuf::implements {
         } else if constexpr (type_traits::type_relations::is_same_v<Kind, proto::fixed32>) {
             static_assert(type_traits::composite_types::is_arithmetic_v<raw>, "fixed32 member requires an arithmetic type");
             if (member < static_cast<raw>(0) ||
-                static_cast<std::uint64_t>(member) > utility::numeric_limits<std::uint32_t>::max()) {
+                static_cast<std::uint64_t>(member) > (utility::numeric_limits<std::uint32_t>::max)()) {
                 throw_protobuf_serialize_error("fixed32 value out of range");
             }
             encode_fixed32(static_cast<std::uint32_t>(member), out);
         } else if constexpr (type_traits::type_relations::is_same_v<Kind, proto::sfixed32>) {
             static_assert(type_traits::composite_types::is_arithmetic_v<raw>, "sfixed32 member requires an arithmetic type");
             const auto value = static_cast<std::int64_t>(member);
-            if (value < utility::numeric_limits<std::int32_t>::min() || value > utility::numeric_limits<std::int32_t>::max()) {
+            if (value < (utility::numeric_limits<std::int32_t>::min)() || value > (utility::numeric_limits<std::int32_t>::max)()) {
                 throw_protobuf_serialize_error("sfixed32 value out of range");
             }
             std::uint32_t bits = 0;
@@ -341,7 +341,7 @@ namespace rainy::foundation::willow::protobuf::implements {
             const auto value = static_cast<std::int64_t>(member);
             if constexpr (std::is_unsigned_v<raw>) {
                 if (static_cast<std::uint64_t>(member) >
-                    static_cast<std::uint64_t>(utility::numeric_limits<std::int64_t>::max())) {
+                    static_cast<std::uint64_t>((utility::numeric_limits<std::int64_t>::max)())) {
                     throw_protobuf_serialize_error("sfixed64 value out of range");
                 }
             }
@@ -546,12 +546,12 @@ namespace rainy::foundation::willow::protobuf::implements {
         if constexpr (type_traits::primary_types::is_floating_point_v<raw>) {
             slot = static_cast<raw>(value);
         } else if constexpr (type_traits::properties::is_signed_v<raw>) {
-            if (value > static_cast<std::uint64_t>(utility::numeric_limits<raw>::max())) {
+            if (value > static_cast<std::uint64_t>((utility::numeric_limits<raw>::max)())) {
                 throw_protobuf_parse_error("integer value out of member range");
             }
             slot = static_cast<raw>(value);
         } else {
-            if (value > static_cast<std::uint64_t>(utility::numeric_limits<raw>::max())) {
+            if (value > static_cast<std::uint64_t>((utility::numeric_limits<raw>::max)())) {
                 throw_protobuf_parse_error("integer value out of member range");
             }
             slot = static_cast<raw>(value);
@@ -565,7 +565,7 @@ namespace rainy::foundation::willow::protobuf::implements {
         } else if constexpr (type_traits::type_relations::is_same_v<Element, proto::int64>) {
             assign_direct_integer(slot, static_cast<std::int64_t>(raw));
         } else if constexpr (type_traits::type_relations::is_same_v<Element, proto::uint32>) {
-            if (raw > utility::numeric_limits<std::uint32_t>::max()) {
+            if (raw > (utility::numeric_limits<std::uint32_t>::max)()) {
                 throw_protobuf_parse_error("uint32 value out of range");
             }
             assign_direct_uinteger(slot, raw);

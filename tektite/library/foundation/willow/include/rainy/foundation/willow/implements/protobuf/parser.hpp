@@ -29,8 +29,8 @@ namespace rainy::foundation::willow::protobuf::implements {
     template <typename BasicDocument>
     void assign_protobuf_integer(BasicDocument &slot, std::int64_t value) {
         using integer_type = typename BasicDocument::integer_type;
-        if (value < static_cast<std::int64_t>(utility::numeric_limits<integer_type>::min()) ||
-            value > static_cast<std::int64_t>(utility::numeric_limits<integer_type>::max())) {
+        if (value < static_cast<std::int64_t>((utility::numeric_limits<integer_type>::min)()) ||
+            value > static_cast<std::int64_t>((utility::numeric_limits<integer_type>::max)())) {
             throw_protobuf_parse_error("integer value out of document range");
         }
         slot = BasicDocument(static_cast<integer_type>(value));
@@ -39,7 +39,7 @@ namespace rainy::foundation::willow::protobuf::implements {
     template <typename BasicDocument>
     void assign_protobuf_uinteger(BasicDocument &slot, std::uint64_t value) {
         using integer_type = typename BasicDocument::integer_type;
-        if (value > static_cast<std::uint64_t>(utility::numeric_limits<integer_type>::max())) {
+        if (value > static_cast<std::uint64_t>((utility::numeric_limits<integer_type>::max)())) {
             throw_protobuf_parse_error("integer value out of document range");
         }
         slot = BasicDocument(static_cast<integer_type>(value));
@@ -68,7 +68,7 @@ namespace rainy::foundation::willow::protobuf::implements {
         } else if constexpr (type_traits::type_relations::is_same_v<Element, proto::int64>) {
             assign_protobuf_integer(elem, static_cast<std::int64_t>(raw));
         } else if constexpr (type_traits::type_relations::is_same_v<Element, proto::uint32>) {
-            if (raw > utility::numeric_limits<std::uint32_t>::max()) {
+            if (raw > (utility::numeric_limits<std::uint32_t>::max)()) {
                 throw_protobuf_parse_error("uint32 value out of range");
             }
             assign_protobuf_uinteger(elem, raw);
@@ -105,7 +105,7 @@ namespace rainy::foundation::willow::protobuf::implements {
     template <typename Element, typename BasicDocument>
     void assign_packed_fixed64(std::uint64_t raw, BasicDocument &elem) {
         if constexpr (type_traits::type_relations::is_same_v<Element, proto::fixed64>) {
-            if (raw > static_cast<std::uint64_t>(utility::numeric_limits<typename BasicDocument::integer_type>::max())) {
+            if (raw > static_cast<std::uint64_t>((utility::numeric_limits<typename BasicDocument::integer_type>::max)())) {
                 throw_protobuf_parse_error("integer value out of document range");
             }
             assign_protobuf_uinteger(elem, raw);

@@ -26,14 +26,14 @@ namespace rv = rainy::collections::views;
 TEST_CASE("min and max compare two values", "[algorithm][minmax]") {
         int low = 1;
     int high = 2;
-    REQUIRE(ra::min(low, high) == 1);
-    REQUIRE(ra::min(3, 3) == 3);
-    REQUIRE(ra::max(1, 2) == 2);
-    REQUIRE(ra::min(3, 3) == 3);
-    REQUIRE(ra::max(3, 3) == 3);
+    REQUIRE((ra::min)(low, high) == 1);
+    REQUIRE((ra::min)(3, 3) == 3);
+    REQUIRE((ra::max)(1, 2) == 2);
+    REQUIRE((ra::min)(3, 3) == 3);
+    REQUIRE((ra::max)(3, 3) == 3);
 
-    REQUIRE(ra::min(1, 2, [](int left, int right) { return left > right; }) == 2);
-    REQUIRE(ra::max(1, 2, [](int left, int right) { return left > right; }) == 1);
+    REQUIRE((ra::min)(1, 2, [](int left, int right) { return left > right; }) == 2);
+    REQUIRE((ra::max)(1, 2, [](int left, int right) { return left > right; }) == 1);
 
     int first_value = 1;
     int second_value = 2;
@@ -116,8 +116,8 @@ TEST_CASE("ranges minmax and permutation algorithms delegate to the range form",
 
     REQUIRE(*rv::min_element(data) == 1);
     REQUIRE(*rv::max_element(data) == 5);
-    REQUIRE(rv::min(3, 1) == 1);
-    REQUIRE(rv::max(3, 1) == 3);
+    REQUIRE((rv::min)(3, 1) == 1);
+    REQUIRE((rv::max)(3, 1) == 3);
     REQUIRE(rv::clamp(42, 0, 9) == 9);
 
     auto both = rv::minmax_element(data);

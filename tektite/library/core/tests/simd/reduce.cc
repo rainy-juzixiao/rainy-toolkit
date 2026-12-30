@@ -149,8 +149,8 @@ TEMPLATE_TEST_CASE("simd min max minmax and clamp", "[simd][reduce]", simd_vec_f
     const V low = iota_vec<V>(static_cast<typename V::value_type>(1));
     const V high = iota_vec<V>(static_cast<typename V::value_type>(3));
 
-    const V smaller = rc::min(low, high);
-    const V larger = rc::max(low, high);
+    const V smaller = (rc::min)(low, high);
+    const V larger = (rc::max)(low, high);
     for (rc::simd_size_type i = 0; i < V::size(); ++i) {
         INFO("lane " << i);
         CHECK(smaller[i] == (low[i] < high[i] ? low[i] : high[i]));

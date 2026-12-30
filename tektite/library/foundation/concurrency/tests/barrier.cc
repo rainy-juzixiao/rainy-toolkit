@@ -36,8 +36,8 @@ TEST_CASE("barrier construction and basic properties", "[barrier][construction]"
         barrier<TestCompletionFunction> b(5);
 
         SECTION("max() returns a positive value") {
-            REQUIRE(b.max() > 0);
-            REQUIRE(b.max() <= PTRDIFF_MAX);
+            REQUIRE((b.max)() > 0);
+            REQUIRE((b.max)() <= PTRDIFF_MAX);
         }
     }
 
@@ -48,7 +48,7 @@ TEST_CASE("barrier construction and basic properties", "[barrier][construction]"
     }
 
     SECTION("a barrier with maximum expected count") {
-        constexpr auto max_val = barrier<TestCompletionFunction>::max();
+        constexpr auto max_val = (barrier<TestCompletionFunction>::max)();
         SECTION("construction with max value should succeed") {
             REQUIRE_NOTHROW(barrier<TestCompletionFunction>(max_val));
         }
@@ -281,8 +281,8 @@ TEST_CASE("latch construction and basic properties", "[latch][construction]") {
         latch l(5);
 
         SECTION("max() returns a positive value") {
-            REQUIRE(l.max() > 0);
-            REQUIRE(l.max() == PTRDIFF_MAX);
+            REQUIRE((l.max)() > 0);
+            REQUIRE((l.max)() == PTRDIFF_MAX);
         }
 
         SECTION("try_wait returns false initially") {

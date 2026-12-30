@@ -279,8 +279,8 @@ namespace rainy::core::container {
                 throw std::out_of_range("bitset::bitset");
             }
 
-            std::size_t rlen = std::min(n, str.size() - pos);
-            std::size_t bits_to_copy = std::min(rlen, N);
+            std::size_t rlen = (core::min)(n, str.size() - pos);
+            std::size_t bits_to_copy = (core::min)(rlen, N);
 
             for (std::size_t i = 0; i < bits_to_copy; ++i) {
                 CharType ch = str[pos + rlen - 1 - i];

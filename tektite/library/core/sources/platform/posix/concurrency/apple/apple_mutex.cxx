@@ -50,10 +50,10 @@ namespace rainy::core::layer {
             }
             long long remaining_ns = (static_cast<long long>(target->tv_sec - now.tv_sec) * 1'000'000'000LL) +
                                      (static_cast<long long>(target->tv_nsec - now.tv_nsec));
-            long long actual_sleep = std::min(sleep_ns, remaining_ns);
+            long long actual_sleep = (core::min)(sleep_ns, remaining_ns);
             ::timespec sleep_ts{0, static_cast<long>(actual_sleep)};
             ::nanosleep(&sleep_ts, nullptr);
-            sleep_ns = std::min(sleep_ns * 2, max_sleep_ns);
+            sleep_ns = (core::min)(sleep_ns * 2, max_sleep_ns);
         }
     }
 

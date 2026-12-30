@@ -76,7 +76,7 @@ namespace rainy::networking::http::http1 {
                 lock.unlock();
                 implements::reactor::suspend();
                 lock.lock();
-            } else if (limit == implements::deadline::max()) {
+            } else if (limit == (implements::deadline::max)()) {
                 available_.wait(lock);
             } else {
                 available_.wait_until(lock, limit);

@@ -818,7 +818,7 @@ namespace rainy::networking::http::http2 {
         }
 
         bool write_one(foundation::io::net::implements::deadline_stream &wire, std::error_code &error,
-                       const implements::deadline maximum = implements::deadline::max()) {
+                       const implements::deadline maximum = (implements::deadline::max)()) {
             write_item item;
             implements::deadline limit;
             {
@@ -1005,7 +1005,7 @@ namespace rainy::networking::http::http2 {
         std::error_code error;
         try {
             auto &s = *state_;
-            auto shutdown_limit = implements::deadline::max();
+            auto shutdown_limit = (implements::deadline::max)();
             auto idle_limit = state::clock::now() + idle_timeout;
             const auto settings_limit = foundation::io::net::implements::after(s.request_timeout);
             core::text::string pending;
