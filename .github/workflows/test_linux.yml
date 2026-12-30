@@ -38,20 +38,35 @@ jobs:
           runner: ${{ matrix.runner }}
           arch: ${{ matrix.arch }}
 
-      - name: Configure CMake (Debug)
+      - name: Configure CMake (Debug, gzip ON)
+        shell: bash
         run: |
-          cmake -S . -B build-debug \
+          cmake -S . -B build-debug-on \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DRAINY_ENABLE_COMPRESSION=ON \
             -G Ninja
 
-      - name: Build (Debug)
-        run: cmake --build build-debug -j$(nproc)
+      - name: Build (Debug, gzip ON)
+        run: cmake --build build-debug-on -j$(nproc)
+
+      - name: Configure CMake (Debug, gzip OFF)
+        shell: bash
+        run: |
+          cmake -S . -B build-debug-off \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DRAINY_ENABLE_COMPRESSION=OFF \
+            -G Ninja
+
+      - name: Build (Debug, gzip OFF)
+        run: cmake --build build-debug-off -j$(nproc)
 
       - name: Cache debug build
         uses: actions/cache/save@v4
         with:
-          path: build-debug
-          key: debug-${{ matrix.runner }}-${{ github.sha }}
+          path: |
+            build-debug-on
+            build-debug-off
+          key: debug-${{ matrix.arch }}-${{ matrix.runner }}-compression-on-off-${{ github.sha }}
 
   build-release:
     name: Build Release (${{ matrix.arch }})
@@ -79,20 +94,35 @@ jobs:
           runner: ${{ matrix.runner }}
           arch: ${{ matrix.arch }}
 
-      - name: Configure CMake (Release)
+      - name: Configure CMake (Release, gzip ON)
+        shell: bash
         run: |
-          cmake -S . -B build-release \
+          cmake -S . -B build-release-on \
             -DCMAKE_BUILD_TYPE=Release \
+            -DRAINY_ENABLE_COMPRESSION=ON \
             -G Ninja
 
-      - name: Build (Release)
-        run: cmake --build build-release -j$(nproc)
+      - name: Build (Release, gzip ON)
+        run: cmake --build build-release-on -j$(nproc)
+
+      - name: Configure CMake (Release, gzip OFF)
+        shell: bash
+        run: |
+          cmake -S . -B build-release-off \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DRAINY_ENABLE_COMPRESSION=OFF \
+            -G Ninja
+
+      - name: Build (Release, gzip OFF)
+        run: cmake --build build-release-off -j$(nproc)
 
       - name: Cache release build
         uses: actions/cache/save@v4
         with:
-          path: build-release
-          key: release-${{ matrix.runner }}-${{ github.sha }}
+          path: |
+            build-release-on
+            build-release-off
+          key: release-${{ matrix.arch }}-${{ matrix.runner }}-compression-on-off-${{ github.sha }}
 
   test:
     name: Test (${{ matrix.arch }})
@@ -122,26 +152,40 @@ jobs:
           arch: ${{ matrix.arch }}
 
       - name: Restore debug build
+        id: restore-debug
         uses: actions/cache/restore@v4
         with:
-          path: build-debug
-          key: debug-${{ matrix.runner }}-${{ github.sha }}
+          path: |
+            build-debug-on
+            build-debug-off
+          key: debug-${{ matrix.arch }}-${{ matrix.runner }}-compression-on-off-${{ github.sha }}
           fail-on-cache-miss: true
 
       - name: Restore release build
+        id: restore-release
         uses: actions/cache/restore@v4
         with:
-          path: build-release
-          key: release-${{ matrix.runner }}-${{ github.sha }}
+          path: |
+            build-release-on
+            build-release-off
+          key: release-${{ matrix.arch }}-${{ matrix.runner }}-compression-on-off-${{ github.sha }}
           fail-on-cache-miss: true
 
       - name: Fix permissions
         run: |
-          find build-debug -type f -executable -exec chmod +x {} \; 2>/dev/null || true
-          find build-release -type f -executable -exec chmod +x {} \; 2>/dev/null || true
+          find build-debug-on build-debug-off build-release-on build-release-off -type f -executable -exec chmod +x {} \; 2>/dev/null || true
 
-      - name: Run tests (Debug)
-        run: ctest --test-dir build-debug --output-on-failure
+      - name: Run tests (Debug, gzip ON)
+        run: ctest --test-dir build-debug-on --output-on-failure --no-tests=error
 
-      - name: Run tests (Release)
-        run: ctest --test-dir build-release --output-on-failure
+      - name: Run tests (Debug, gzip OFF)
+        if: ${{ !cancelled() && steps.restore-debug.outcome == 'success' }}
+        run: ctest --test-dir build-debug-off --output-on-failure --no-tests=error
+
+      - name: Run tests (Release, gzip ON)
+        if: ${{ !cancelled() && steps.restore-release.outcome == 'success' }}
+        run: ctest --test-dir build-release-on --output-on-failure --no-tests=error
+
+      - name: Run tests (Release, gzip OFF)
+        if: ${{ !cancelled() && steps.restore-release.outcome == 'success' }}
+        run: ctest --test-dir build-release-off --output-on-failure --no-tests=error

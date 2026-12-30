@@ -55,20 +55,67 @@ jobs:
           runner: ${{ matrix.runner }}
           arch: ${{ matrix.arch }}
           triplet: ${{ matrix.vcpkg_triplet }}
+          install-dependencies: 'false'
 
-      - name: Configure CMake
+      - name: Create isolated Windows CI manifest
+        shell: pwsh
         run: |
-          cmake -B build -G Ninja `
+          $manifest = Join-Path $env:RUNNER_TEMP 'rainy-compression-manifest'
+          New-Item -ItemType Directory -Force -Path $manifest | Out-Null
+          Copy-Item -LiteralPath 'vcpkg-configuration.json' -Destination (Join-Path $manifest 'vcpkg-configuration.json')
+          $dependencies = Get-Content -Raw -LiteralPath 'vcpkg.json' | ConvertFrom-Json
+          $dependencies.dependencies += 'zlib'
+          $dependencies | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath (Join-Path $manifest 'vcpkg.json') -Encoding utf8
+          "RAINY_CI_VCPKG_MANIFEST=$manifest" >> $env:GITHUB_ENV
+          "RAINY_CI_VCPKG_INSTALLED=$manifest\vcpkg_installed" >> $env:GITHUB_ENV
+          "$manifest\vcpkg_installed\${{ matrix.vcpkg_triplet }}\bin" >> $env:GITHUB_PATH
+
+      - name: Install CI dependencies
+        shell: pwsh
+        run: |
+          vcpkg install --triplet ${{ matrix.vcpkg_triplet }} `
+            --vcpkg-root "$env:VCPKG_ROOT" `
+            --x-manifest-root="$env:RAINY_CI_VCPKG_MANIFEST" `
+            --x-install-root="$env:RAINY_CI_VCPKG_INSTALLED"
+
+      - name: Configure CMake (gzip ON)
+        shell: pwsh
+        run: |
+          cmake -B build-release-on -G Ninja `
             -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_C_COMPILER=cl `
             -DCMAKE_BUILD_TYPE=Release `
+            -DRAINY_ENABLE_COMPRESSION=ON `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_MANIFEST_DIR="$env:RAINY_CI_VCPKG_MANIFEST" `
+            -DVCPKG_INSTALLED_DIR="$env:RAINY_CI_VCPKG_INSTALLED" `
+            -DVCPKG_MANIFEST_INSTALL=OFF `
             -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }}
 
-      - name: Build
-        id: build
-        run:
-          cmake --build build --config Release --parallel
+      - name: Build (gzip ON)
+        run: cmake --build build-release-on --config Release --parallel
 
-      - name: Run tests
-        run: ctest --test-dir build --output-on-failure
+      - name: Configure CMake (gzip OFF)
+        shell: pwsh
+        run: |
+          cmake -B build-release-off -G Ninja `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DRAINY_ENABLE_COMPRESSION=OFF `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_MANIFEST_DIR="$env:RAINY_CI_VCPKG_MANIFEST" `
+            -DVCPKG_INSTALLED_DIR="$env:RAINY_CI_VCPKG_INSTALLED" `
+            -DVCPKG_MANIFEST_INSTALL=OFF `
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }}
+
+      - name: Build (gzip OFF)
+        id: build-off
+        run: cmake --build build-release-off --config Release --parallel
+
+      - name: Run tests (gzip ON)
+        run: ctest --test-dir build-release-on --output-on-failure --no-tests=error
+
+      - name: Run tests (gzip OFF)
+        if: ${{ !cancelled() && steps.build-off.outcome == 'success' }}
+        run: ctest --test-dir build-release-off --output-on-failure --no-tests=error

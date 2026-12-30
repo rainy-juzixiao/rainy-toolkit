@@ -12,6 +12,10 @@ inputs:
   triplet:
     required: true
     description: The triplet for vcpkg
+  install-dependencies:
+    required: false
+    description: Install the repository manifest before CMake configure
+    default: 'true'
 
 runs:
   using: composite
@@ -53,7 +57,7 @@ runs:
         "${{ runner.temp }}\vcpkg" >> $env:GITHUB_PATH
 
     - name: Install vcpkg dependencies
-      if: steps.cache-vcpkg.outputs.cache-hit != 'true'
+      if: inputs.install-dependencies == 'true' && steps.cache-vcpkg.outputs.cache-hit != 'true'
       shell: pwsh
       run: |
         vcpkg install --triplet ${{ inputs.triplet }} `

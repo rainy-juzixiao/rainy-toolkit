@@ -46,14 +46,26 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Configure CMake
+      - name: Configure CMake (gzip ON)
+        shell: bash
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RELEASE -G Ninja
+          cmake -S . -B build-release-on -DCMAKE_BUILD_TYPE=Release -G Ninja -DRAINY_ENABLE_COMPRESSION=ON
 
-      - name: Build
-        run: |
-          cmake --build build -j$(sysctl -n hw.ncpu)
+      - name: Build (gzip ON)
+        run: cmake --build build-release-on -j$(sysctl -n hw.ncpu)
 
-      - name: Run Tests
+      - name: Configure CMake (gzip OFF)
+        shell: bash
         run: |
-          ctest --test-dir build --output-on-failure
+          cmake -S . -B build-release-off -DCMAKE_BUILD_TYPE=Release -G Ninja -DRAINY_ENABLE_COMPRESSION=OFF
+
+      - name: Build (gzip OFF)
+        id: build-off
+        run: cmake --build build-release-off -j$(sysctl -n hw.ncpu)
+
+      - name: Run tests (gzip ON)
+        run: ctest --test-dir build-release-on --output-on-failure --no-tests=error
+
+      - name: Run tests (gzip OFF)
+        if: ${{ !cancelled() && steps.build-off.outcome == 'success' }}
+        run: ctest --test-dir build-release-off --output-on-failure --no-tests=error

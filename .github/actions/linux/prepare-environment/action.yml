@@ -28,6 +28,7 @@ runs:
           pkg-config \
           software-properties-common \
           liburing-dev \
+          zlib1g-dev \
           liburing2
         sudo apt install -y gcc-13 g++-13
         sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-13 100
