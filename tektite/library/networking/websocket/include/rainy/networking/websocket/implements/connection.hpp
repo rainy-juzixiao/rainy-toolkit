@@ -16,6 +16,7 @@
 #ifndef RAINY_NETWORKING_WEBSOCKET_IMPLEMENTS_CONNECTION_HPP
 #define RAINY_NETWORKING_WEBSOCKET_IMPLEMENTS_CONNECTION_HPP
 #include <rainy/core/concurrency/atomic.hpp>
+#include <rainy/core/container/optional.hpp>
 #include <rainy/foundation/concurrency/mutex.hpp>
 #include <rainy/networking/websocket/implements/frame.hpp>
 #include <rainy/networking/websocket/implements/h1_transport.hpp>
@@ -54,8 +55,9 @@ namespace rainy::networking::websocket::implements {
     private:
         std::error_code closed_error() const noexcept;
         rain_fn transmit(opcode code, core::text::string_view payload, deadline limit, bool compressed = false) -> std::error_code;
-        rain_fn compressed_wire_limit() const noexcept -> std::size_t;
-        std::error_code receive_locked(message *out, deadline limit, bool awaiting_close);
+        rain_fn remaining_wire_size() const noexcept -> std::size_t;
+        rain_fn append_data(frame &value) -> std::error_code;
+        rain_fn receive_locked(message *out, deadline limit, bool awaiting_close) -> std::error_code;
         std::error_code handle_control(const frame &value, deadline limit, bool awaiting_close);
         std::error_code fail(std::error_code error, deadline limit, bool awaiting_close);
         void shutdown_locked(deadline limit);
@@ -73,8 +75,8 @@ namespace rainy::networking::websocket::implements {
         bool partial_compressed_{};
         bool compression_{};
 #if RAINY_HAS_COMPRESSION
-        permessage_deflate_encoder encoder_;
-        permessage_deflate_decoder decoder_;
+        core::container::optional<permessage_deflate_encoder> encoder_;
+        core::container::optional<permessage_deflate_decoder> decoder_;
 #endif
         foundation::concurrency::mutex operation_mutex_;
         foundation::concurrency::mutex socket_mutex_;

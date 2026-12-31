@@ -13,13 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include <rainy/networking/websocket/implements/frame.hpp>
+#include <limits>
 #include <rainy/core/system.hpp>
+#include <rainy/networking/websocket/implements/frame.hpp>
 
 namespace rainy::networking::websocket::implements {
     namespace {
-        std::error_code read_exact(message_channel &wire, core::text::string &pending,
-                                   char *bytes, std::size_t count) noexcept {
+        rain_fn read_exact(message_channel &wire, core::text::string &pending, char *bytes, std::size_t count) noexcept
+            -> std::error_code {
             const auto buffered = pending.size() < count ? pending.size() : count;
             for (std::size_t i = 0; i < buffered; ++i) {
                 bytes[i] = pending[i];
@@ -126,6 +127,12 @@ namespace rainy::networking::websocket::implements {
         }
     }
 
+    rain_fn maximum_wire_size(const std::size_t limit) noexcept -> std::size_t {
+        const auto overhead = limit / 8 + 1024;
+        const auto maximum = (std::numeric_limits<std::size_t>::max)();
+        return limit > maximum - overhead ? maximum : limit + overhead;
+    }
+
     rain_fn client_frame_ready(core::text::string_view pending, bool fragmented, std::size_t remaining, bool allow_rsv1) -> bool {
         if (pending.size() < 2) {
             return false;
@@ -141,7 +148,8 @@ namespace rainy::networking::websocket::implements {
             return false;
         }
         auto length = payload_length(pending.data(), width);
-        return check_length(length, width, code, remaining) || pending.size() - 2 - width >= length;
+        return check_length(length, width, code, compressed ? maximum_wire_size(remaining) : remaining) ||
+               pending.size() - 2 - width >= length;
     }
 
     rain_fn read_frame(message_channel &wire, core::text::string &pending, frame &value, bool expect_mask, bool fragmented,
@@ -164,7 +172,7 @@ namespace rainy::networking::websocket::implements {
             }
         }
         const auto length = payload_length(header, width);
-        if (auto ec = check_length(length, width, code, remaining)) {
+        if (auto ec = check_length(length, width, code, compressed ? maximum_wire_size(remaining) : remaining)) {
             return ec;
         }
         char key[4];

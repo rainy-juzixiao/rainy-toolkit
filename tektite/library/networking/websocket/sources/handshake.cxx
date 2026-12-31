@@ -151,8 +151,8 @@ namespace rainy::networking::websocket::implements {
                         return error;
                     }
                 }
-                if (const auto error = foundation::io::net::implements::load_tls_identity(
-                        tls, options.client_certificate_file, options.client_private_key_file, false)) {
+                if (const auto error = foundation::io::net::implements::load_tls_identity(tls, options.client_certificate_file,
+                                                                                          options.client_private_key_file, false)) {
                     return error;
                 }
                 return wire.handshake(tls, options.server_name.empty() ? host : options.server_name, options.verify_hostname, {});
@@ -176,6 +176,7 @@ namespace rainy::networking::websocket::implements {
             }
             return false;
         }
+
         rain_fn append_options(const client_options &options, http::header_fields &fields) -> void {
             if (!options.origin.empty()) {
                 fields.push_back({"Origin", options.origin});
@@ -199,8 +200,8 @@ namespace rainy::networking::websocket::implements {
             append_permessage_deflate_offer(options, fields);
         }
 
-        bool select_protocol(const http::header_fields &headers, const subprotocols &protocols,
-                             core::text::string &selected) {
+        rain_fn select_protocol(const http::header_fields &headers, const subprotocols &protocols, core::text::string &selected)
+            -> bool {
             subprotocols requested;
             for (const auto &[name, value]: headers) {
                 if (!equal_folded(name, "Sec-WebSocket-Protocol")) {
@@ -307,8 +308,8 @@ namespace rainy::networking::websocket::implements {
         }
         const auto key = base64({nonce, sizeof(nonce)});
         http::request request{"GET", utility::move(target)};
-        request.headers({{"Upgrade", "websocket"}, {"Connection", "Upgrade"}, {"Sec-WebSocket-Key", key},
-                         {"Sec-WebSocket-Version", "13"}});
+        request.headers(
+            {{"Upgrade", "websocket"}, {"Connection", "Upgrade"}, {"Sec-WebSocket-Key", key}, {"Sec-WebSocket-Version", "13"}});
         auto fields = request.headers();
         append_options(options, fields);
         request.headers(utility::move(fields));
@@ -335,7 +336,8 @@ namespace rainy::networking::websocket::implements {
         const auto head = wire.input.head(wire, error, header_limit);
         if (error) {
             return error == std::errc::timed_out || error == std::errc::operation_canceled
-                       ? error : std::make_error_code(std::errc::protocol_error);
+                       ? error
+                       : std::make_error_code(std::errc::protocol_error);
         }
         http::response reply;
         std::size_t length{};
@@ -402,9 +404,10 @@ namespace rainy::networking::websocket::implements {
         }
         return write_response(wire, reply);
     }
-    std::error_code connect_h2_tls(http::http1::connection &wire, const client_options &options,
-                                  core::text::string_view url, http::request_target &target, bool &fallback,
-                                  foundation::io::net::implements::deadline limit) {
+
+    rain_fn connect_h2_tls(http::http1::connection &wire, const client_options &options, core::text::string_view url,
+                           http::request_target &target, bool &fallback, foundation::io::net::implements::deadline limit)
+        -> std::error_code {
         std::error_code error;
         target = websocket_target(url, error);
         if (error || !valid_protocols(options.subprotocols)) {

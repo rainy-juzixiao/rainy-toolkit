@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include <limits>
 #include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/networking/websocket/implements/connection.hpp>
 #include <rainy/networking/websocket/implements/utf8.hpp>
@@ -24,12 +23,6 @@ namespace rainy::networking::websocket::implements {
 
         std::error_code not_connected() noexcept {
             return std::make_error_code(std::errc::not_connected);
-        }
-
-        rain_fn maximum_wire_size(const std::size_t limit) noexcept -> std::size_t {
-            const auto overhead = limit / 8 + 1024;
-            const auto maximum = (std::numeric_limits<std::size_t>::max)();
-            return limit > maximum - overhead ? maximum : limit + overhead;
         }
     }
 
@@ -59,11 +52,16 @@ namespace rainy::networking::websocket::implements {
 
     rain_fn session::set_permessage_deflate(const bool enabled) noexcept -> void {
         compression_ = enabled;
+#if RAINY_HAS_COMPRESSION
+        if (enabled) {
+            encoder_.emplace();
+            decoder_.emplace();
+        }
+#endif
     }
 
     transport_policy session::negotiated_transport() const noexcept {
-        return is_open() ? (channel_ == &h1_ ? transport_policy::http_1_1 : transport_policy::http_2)
-                         : transport_policy::automatic;
+        return is_open() ? (channel_ == &h1_ ? transport_policy::http_1_1 : transport_policy::http_2) : transport_policy::automatic;
     }
 
     bool session::is_open() const noexcept {
@@ -80,8 +78,9 @@ namespace rainy::networking::websocket::implements {
         return write_frame(*channel_, code, payload, client_, compressed);
     }
 
-    rain_fn session::compressed_wire_limit() const noexcept -> std::size_t {
-        return maximum_wire_size(limit_);
+    rain_fn session::remaining_wire_size() const noexcept -> std::size_t {
+        const auto maximum = partial_compressed_ ? maximum_wire_size(limit_) : limit_;
+        return partial_.data.size() < maximum ? maximum - partial_.data.size() : 0;
     }
 
     void session::finish(bool graceful) noexcept {
@@ -136,7 +135,7 @@ namespace rainy::networking::websocket::implements {
 #if RAINY_HAS_COMPRESSION
         if (compression_) {
             core::text::string compressed;
-            if (const auto compression_error = encoder_.compress(payload, compressed)) {
+            if (const auto compression_error = encoder_->compress(payload, compressed)) {
                 finish(false);
                 return operation_result(compression_error);
             }
@@ -242,10 +241,38 @@ namespace rainy::networking::websocket::implements {
         return error ? error : std::make_error_code(std::errc::operation_canceled);
     }
 
-    std::error_code session::receive_locked(message *out, deadline limit, bool awaiting_close) {
-        message current;
-        bool fragmented = false;
-        bool compressed = false;
+    rain_fn session::append_data(frame &value) -> std::error_code {
+        if (fragmented_) {
+            partial_.data += value.payload;
+        } else {
+            partial_.type = value.code == opcode::text ? message_type::text : message_type::binary;
+            partial_.data = utility::move(value.payload);
+            partial_compressed_ = value.compressed;
+        }
+        fragmented_ = !value.final;
+        if (fragmented_) {
+            return {};
+        }
+
+        if (partial_compressed_) {
+#if RAINY_HAS_COMPRESSION
+            core::text::string decoded;
+            if (const auto error = decoder_->decompress(partial_.data, decoded, limit_)) {
+                return error;
+            }
+            partial_.data = utility::move(decoded);
+            partial_compressed_ = false;
+#else
+            return std::make_error_code(std::errc::protocol_error);
+#endif
+        }
+        if (partial_.type == message_type::text && !valid_utf8(partial_.data)) {
+            return std::make_error_code(std::errc::illegal_byte_sequence);
+        }
+        return {};
+    }
+
+    rain_fn session::receive_locked(message *out, deadline limit, bool awaiting_close) -> std::error_code {
         while (true) {
             if (stop_->load() || foundation::io::net::implements::clock::now() >= limit) {
                 const auto error = stop_->load() ? std::errc::operation_canceled : std::errc::timed_out;
@@ -253,12 +280,9 @@ namespace rainy::networking::websocket::implements {
             }
             channel_->set_deadline(limit);
             channel_->set_cancel_flag(*stop_);
-            const bool first = !fragmented;
-            const bool compressed_message = first ? compression_ : compressed;
-            const auto wire_limit = compressed_message ? compressed_wire_limit() : limit_;
-            const auto remaining = current.data.size() < wire_limit ? wire_limit - current.data.size() : std::size_t{0};
             frame value;
-            if (const auto error = read_frame(*channel_, pending_, value, !client_, fragmented, remaining, compression_ && first)) {
+            if (const auto error = read_frame(*channel_, pending_, value, !client_, fragmented_, remaining_wire_size(),
+                                              compression_ && !fragmented_)) {
                 return fail(error, limit, awaiting_close);
             }
             if (control(value.code)) {
@@ -267,38 +291,16 @@ namespace rainy::networking::websocket::implements {
                 }
                 continue;
             }
-            if (first) {
-                current.type = value.code == opcode::text ? message_type::text : message_type::binary;
-                current.data = utility::move(value.payload);
-                compressed = value.compressed;
-                if (!compressed && current.data.size() > limit_) {
-                    return fail(std::make_error_code(std::errc::message_size), limit, awaiting_close);
-                }
-            } else {
-                current.data += value.payload;
+            if (const auto error = append_data(value)) {
+                return fail(error, limit, awaiting_close);
             }
-            fragmented = !value.final;
-            if (!fragmented) {
-                if (compressed) {
-                    core::text::string decoded;
-#if RAINY_HAS_COMPRESSION
-                    if (const auto error = decoder_.decompress(current.data, decoded, limit_)) {
-                        return fail(error, limit, awaiting_close);
-                    }
-#else
-                    return fail(std::make_error_code(std::errc::protocol_error), limit, awaiting_close);
-#endif
-                    current.data = utility::move(decoded);
-                    compressed = false;
-                }
-                if (current.type == message_type::text && !valid_utf8(current.data)) {
-                    return fail(std::make_error_code(std::errc::illegal_byte_sequence), limit, awaiting_close);
-                }
+            if (!fragmented_) {
                 if (out) {
-                    *out = utility::move(current);
+                    *out = utility::move(partial_);
+                    partial_ = {};
                     return {};
                 }
-                current.data.clear();
+                partial_ = {};
             }
         }
     }
@@ -342,13 +344,8 @@ namespace rainy::networking::websocket::implements {
         if (!is_open()) {
             return closed_error();
         }
-        const auto remaining = [&]() -> std::size_t {
-            const bool compressed_message = fragmented_ ? partial_compressed_ : compression_;
-            const auto wire_limit = compressed_message ? compressed_wire_limit() : limit_;
-            return partial_.data.size() < wire_limit ? wire_limit - partial_.data.size() : std::size_t{0};
-        };
         const bool allow_rsv1 = compression_ && !fragmented_;
-        if (!client_frame_ready(pending_, fragmented_, remaining(), allow_rsv1)) {
+        if (!client_frame_ready(pending_, fragmented_, remaining_wire_size(), allow_rsv1)) {
             if (foundation::io::net::implements::clock::now() >= frame_limit_) {
                 return fail(std::make_error_code(std::errc::timed_out), frame_limit_, false);
             }
@@ -366,7 +363,7 @@ namespace rainy::networking::websocket::implements {
                 frame_limit_ = after(timeout_);
             }
             pending_.append(buffer, n);
-            if (!client_frame_ready(pending_, fragmented_, remaining(), allow_rsv1)) {
+            if (!client_frame_ready(pending_, fragmented_, remaining_wire_size(), allow_rsv1)) {
                 return {};
             }
         }
@@ -374,7 +371,7 @@ namespace rainy::networking::websocket::implements {
         const auto limit = after((core::algorithm::min)(timeout_, budget));
         channel_->set_deadline(limit);
         frame value;
-        if (auto ec = read_frame(*channel_, pending_, value, false, fragmented_, remaining(), allow_rsv1)) {
+        if (auto ec = read_frame(*channel_, pending_, value, false, fragmented_, remaining_wire_size(), allow_rsv1)) {
             return fail(ec, limit, false);
         }
         if (control(value.code)) {
@@ -383,36 +380,12 @@ namespace rainy::networking::websocket::implements {
             }
             return handle_control(value, limit, false);
         }
-        if (!fragmented_) {
-            partial_.type = value.code == opcode::text ? message_type::text : message_type::binary;
-            partial_.data = utility::move(value.payload);
-            partial_compressed_ = value.compressed;
-            if (!partial_compressed_ && partial_.data.size() > limit_) {
-                return fail(std::make_error_code(std::errc::message_size), limit, false);
-            }
-        } else {
-            partial_.data += value.payload;
+        if (const auto error = append_data(value)) {
+            return fail(error, limit, false);
         }
-        fragmented_ = !value.final;
         if (!fragmented_) {
-            if (partial_compressed_) {
-                core::text::string decoded;
-#if RAINY_HAS_COMPRESSION
-                if (const auto error = decoder_.decompress(partial_.data, decoded, limit_)) {
-                    return fail(error, limit, false);
-                }
-#else
-                return fail(std::make_error_code(std::errc::protocol_error), limit, false);
-#endif
-                partial_.data = utility::move(decoded);
-                partial_compressed_ = false;
-            }
-            if (partial_.type == message_type::text && !valid_utf8(partial_.data)) {
-                return fail(std::make_error_code(std::errc::illegal_byte_sequence), limit, false);
-            }
             out = utility::move(partial_);
             partial_ = {};
-            partial_compressed_ = false;
             received = true;
         }
         return {};

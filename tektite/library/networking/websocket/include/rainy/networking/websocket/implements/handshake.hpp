@@ -28,9 +28,9 @@ namespace rainy::networking::websocket::implements {
                                          transport_policy transport);
     rain_fn connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
                                 core::text::string &selected, std::uint16_t &status, bool &compressed) -> std::error_code;
-    std::error_code connect_h2_tls(http::http1::connection &wire, const client_options &options,
-                                     core::text::string_view url, http::request_target &target, bool &fallback,
-                                     foundation::io::net::implements::deadline limit);
+    rain_fn connect_h2_tls(http::http1::connection &wire, const client_options &options, core::text::string_view url,
+                           http::request_target &target, bool &fallback, foundation::io::net::implements::deadline limit)
+        -> std::error_code;
     bool build_h2_request(const client_options &options, const http::request_target &target, http::header_fields &fields);
     rain_fn validate_h2_response(const http::header_fields &fields, const subprotocols &protocols, core::text::string &selected,
                                  bool offered_permessage_deflate, bool &compressed) -> bool;

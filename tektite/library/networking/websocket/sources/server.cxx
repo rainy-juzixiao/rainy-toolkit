@@ -195,7 +195,7 @@ namespace rainy::networking::websocket {
                     {
                         foundation::concurrency::unique_lock lock(mutex);
                         const auto position = core::algorithm::find_if(active.begin(), active.end(),
-                                                                      [&](const auto &entry) { return entry.get() == peer.get(); });
+                                                                       [&](const auto &entry) { return entry.get() == peer.get(); });
                         active.erase(position);
                     }
                 }

@@ -258,12 +258,6 @@ namespace rainy::networking::websocket::implements {
             }
             return error_;
         }
-        core::text::string wire;
-        wire.append(input.data(), input.size());
-        wire += static_cast<char>(0);
-        wire += static_cast<char>(0);
-        wire += static_cast<char>(0xff);
-        wire += static_cast<char>(0xff);
         core::text::string bytes;
         http::body_sink sink = [&bytes](const core::text::string_view part) -> std::error_code {
             bytes.append(part.data(), part.size());
@@ -271,8 +265,15 @@ namespace rainy::networking::websocket::implements {
         };
         std::size_t total = 0;
         const auto effective_limit = limit == 0 ? std::size_t{1} : limit;
-        if (const auto write_error = stream_.write({wire.data(), wire.size()}, sink, effective_limit, total)) {
+        if (const auto write_error = stream_.write(input, sink, effective_limit, total)) {
             error_ = write_error == std::errc::message_size ? write_error : std::make_error_code(std::errc::protocol_error);
+            return error_;
+        }
+        // RFC 7692 removes the four length octets of the final empty stored block.
+        // The inflater must already be waiting for those octets, not more payload.
+        constexpr core::text::string_view suffix{"\x00\x00\xff\xff", 4};
+        if (!stream_.at_sync_point() || stream_.write(suffix, sink, effective_limit, total)) {
+            error_ = std::make_error_code(std::errc::protocol_error);
             return error_;
         }
         if (bytes.size() > limit) {

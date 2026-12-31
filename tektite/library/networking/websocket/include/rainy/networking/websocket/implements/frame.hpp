@@ -16,12 +16,19 @@
 #ifndef RAINY_NETWORKING_WEBSOCKET_IMPLEMENTS_FRAME_HPP
 #define RAINY_NETWORKING_WEBSOCKET_IMPLEMENTS_FRAME_HPP
 #include <cstdint>
-#include <system_error>
-#include <rainy/networking/websocket/implements/channel.hpp>
 #include <rainy/networking/websocket/frame.hpp>
+#include <rainy/networking/websocket/implements/channel.hpp>
+#include <system_error>
 
 namespace rainy::networking::websocket::implements {
-    enum class opcode : unsigned char { continuation = 0, text = 1, binary = 2, close = 8, ping = 9, pong = 10 };
+    enum class opcode : unsigned char {
+        continuation = 0,
+        text = 1,
+        binary = 2,
+        close = 8,
+        ping = 9,
+        pong = 10
+    };
 
     struct frame {
         opcode code{};
@@ -34,6 +41,8 @@ namespace rainy::networking::websocket::implements {
     bool valid_close_code(std::uint16_t value) noexcept;
     RAINY_TOOLKIT_API std::uint16_t read_close_code(core::text::string_view payload) noexcept;
     core::text::string close_payload(close_code code, core::text::string_view reason);
+
+    rain_fn maximum_wire_size(std::size_t limit) noexcept -> std::size_t;
 
     // Reports a complete unmasked frame or a header that read_frame can reject immediately.
     rain_fn client_frame_ready(core::text::string_view pending, bool fragmented, std::size_t remaining, bool allow_rsv1 = false)

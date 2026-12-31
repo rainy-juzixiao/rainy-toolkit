@@ -72,6 +72,7 @@ namespace rainy::networking::http::implements {
         rain_fn write(core::text::string_view input, body_sink &sink, std::size_t limit, std::size_t &total) -> std::error_code;
         rain_fn finish(body_sink &sink, std::size_t limit, std::size_t &total) -> std::error_code;
         rain_fn reset() -> std::error_code;
+        RAINY_NODISCARD rain_fn at_sync_point() noexcept -> bool;
         RAINY_NODISCARD rain_fn finished() const noexcept -> bool;
         RAINY_NODISCARD rain_fn ready() const noexcept -> bool;
         RAINY_NODISCARD rain_fn error() const noexcept -> std::error_code;

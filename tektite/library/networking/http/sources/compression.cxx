@@ -659,6 +659,10 @@ namespace rainy::networking::http::implements {
         return {};
     }
 
+    rain_fn inflate_stream::at_sync_point() noexcept -> bool {
+        return ready() && inflateSyncPoint(&state_->stream) == 1;
+    }
+
     rain_fn inflate_stream::finished() const noexcept -> bool {
         return state_ && state_->members != 0 && state_->ended;
     }

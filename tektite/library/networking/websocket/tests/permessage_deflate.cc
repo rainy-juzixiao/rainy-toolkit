@@ -63,7 +63,7 @@ namespace {
         return options;
     }
 
-    rain_fn echo(std::error_code error, server::connection &connection) {
+    rain_fn echo(std::error_code error, server::connection &connection) -> void {
         message input;
         while (!error && connection.receive(input)) {
             if (!connection.send(input.type, input.data)) {
@@ -380,6 +380,25 @@ TEST_CASE("WebSocket permessage-deflate matches RFC 7692 vectors and zlib", "[we
     string large_decoded;
     REQUIRE_FALSE(large_decoder.decompress(zlib_large, large_decoded, large.size()));
     CHECK(large_decoded == large);
+}
+
+TEST_CASE("WebSocket DEFLATE requires a complete flush boundary", "[websocket-deflate]") {
+    const auto wire = compressed_of("Hello");
+    REQUIRE(wire.size() > 1);
+    string decoded;
+    implements::permessage_deflate_decoder short_decoder;
+    CHECK(short_decoder.decompress(wire.substr(0, wire.size() - 1), decoded, 64) == std::errc::protocol_error);
+    CHECK(decoded.empty());
+    implements::permessage_deflate_decoder missing_decoder;
+    CHECK(missing_decoder.decompress("", decoded, 64) == std::errc::protocol_error);
+
+    implements::permessage_deflate_decoder valid_decoder;
+    const string exact(16384, 'v');
+    REQUIRE_FALSE(valid_decoder.decompress(compressed_of(exact), decoded, exact.size()));
+    CHECK(decoded == exact);
+    const string_view final_block{"\xf3\x48\xcd\xc9\xc9\x07\x00\x00", 8};
+    REQUIRE_FALSE(valid_decoder.decompress(final_block, decoded, 5));
+    CHECK(decoded == "Hello");
 }
 
 TEST_CASE("WebSocket permessage-deflate decoder enforces its own output limit", "[websocket-deflate]") {
@@ -845,6 +864,12 @@ TEST_CASE("WebSocket H1 client rejects invalid compressed frames", "[websocket-d
         frames.push_back({implements::opcode::text, compressed.substr(0, compressed.size() / 2), true, 0x40});
         client_rejects_frames(frames, std::errc::protocol_error, 1002, 65536, true);
     }
+    SECTION("An uncompressed fragmented message retains the ordinary limit after negotiation") {
+        rainy::core::collections::vector<scripted_frame> frames;
+        frames.push_back({implements::opcode::text, "abcd", false, 0});
+        frames.push_back({implements::opcode::continuation, "e", true, 0});
+        client_rejects_frames(frames, std::errc::message_size, 1009, 4, true);
+    }
     SECTION("A compressed message above the decompressed limit") {
         rainy::core::collections::vector<scripted_frame> frames;
         frames.push_back({implements::opcode::text, compressed_of(string(4096, 'z')), true, 0x40});
@@ -940,7 +965,8 @@ namespace {
             }
         }
 
-        rain_fn open(const string_view path, const string_view extensions) {
+        rain_fn open(const string_view path, const string_view extensions)
+            -> rainy::core::memory::nebula_ptr<rainy::networking::http::http2::stream_channel> {
             rainy::networking::http::request_target target;
             target.scheme("https").host("127.0.0.1").path(path);
             rainy::networking::http::header_fields headers{{"sec-websocket-version", "13"}};
@@ -1401,6 +1427,58 @@ TEST_CASE("WebSocket async permessage-deflate poll path receives compressed mess
     CHECK(empty_reply.value.type == message_type::binary);
     CHECK(empty_reply.value.data.empty());
     REQUIRE(agent.async_close().get());
+    CHECK_FALSE(agent.is_open());
+}
+
+TEST_CASE("WebSocket async close accepts an in-flight compressed continuation", "[websocket-deflate][ws-async]") {
+    rainy::core::concurrency::atomic<bool> pong{false};
+    const auto wire = compressed_of("message in flight");
+    const auto split = wire.size() / 2;
+    raw_h1_server fixture([&](rainy::networking::http::http1::connection &peer) {
+        rainy::networking::http::request request;
+        if (const auto error = read_request(peer, request)) {
+            return error;
+        }
+        if (const auto error = write_upgrade(peer, request, implements::permessage_deflate_response())) {
+            return error;
+        }
+        auto pending = peer.input.release_buffered();
+        implements::h1_transport channel(peer);
+        if (const auto error = raw_send_frame(channel, implements::opcode::text, wire.substr(0, split), false, false, 0x40)) {
+            return error;
+        }
+        if (const auto error = implements::write_frame(channel, implements::opcode::ping, "sync", false)) {
+            return error;
+        }
+        implements::frame frame;
+        if (const auto error = implements::read_frame(channel, pending, frame, true, false, 65536)) {
+            return error;
+        }
+        pong.store(frame.code == implements::opcode::pong && frame.payload == "sync");
+        if (const auto error = implements::read_frame(channel, pending, frame, true, false, 65536)) {
+            return error;
+        }
+        if (frame.code != implements::opcode::close) {
+            return std::make_error_code(std::errc::protocol_error);
+        }
+        if (const auto error = raw_send_frame(channel, implements::opcode::continuation, wire.substr(split), false, true, 0)) {
+            return error;
+        }
+        return implements::write_frame(channel, implements::opcode::close, frame.payload, false);
+    });
+
+    async_options options;
+    options.connection.enable_permessage_deflate = true;
+    async_client agent(options);
+    REQUIRE(agent.async_connect(make_url(fixture.port)).get());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (!pong.load() && std::chrono::steady_clock::now() < deadline) {
+        rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(pong.load());
+    CHECK(agent.async_close().get());
+    fixture.join();
+    CHECK_FALSE(fixture.error);
     CHECK_FALSE(agent.is_open());
 }
 

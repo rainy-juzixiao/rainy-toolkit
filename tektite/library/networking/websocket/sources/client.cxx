@@ -15,16 +15,20 @@
  */
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/websocket/client.hpp>
-#include <rainy/networking/websocket/implements/h2_transport.hpp>
 #include <rainy/networking/websocket/implements/connection.hpp>
+#include <rainy/networking/websocket/implements/h2_transport.hpp>
 
 namespace rainy::networking::websocket {
     namespace {
         class h2_client {
         public:
-            explicit h2_client(const client_options &options) : connection{true, 65536, options.max_message_size,
-                                                                        options.handshake_timeout} {}
-            ~h2_client() { stop(); }
+            explicit h2_client(const client_options &options) :
+                connection{true, 65536, options.max_message_size, options.handshake_timeout} {
+            }
+
+            ~h2_client() {
+                stop();
+            }
 
             void stop() {
                 if (worker.joinable()) {
@@ -71,8 +75,8 @@ namespace rainy::networking::websocket {
         std::error_code fallback_error;
         if (options.transport != transport_policy::http_1_1) {
             const auto scheme = url.find("://");
-            const bool cleartext = scheme != core::text::string_view::npos &&
-                                   core::text::string(url.substr(0, scheme)).to_lower_copy() == "ws";
+            const bool cleartext =
+                scheme != core::text::string_view::npos && core::text::string(url.substr(0, scheme)).to_lower_copy() == "ws";
             if (!cleartext || options.transport == transport_policy::http_2) {
                 auto h2 = core::memory::make_nebula<h2_client>(options);
                 auto &wire = connection->wire;
@@ -95,8 +99,8 @@ namespace rainy::networking::websocket {
                     if (!implements::build_h2_request(options, target, fields)) {
                         return implements::operation_result(std::make_error_code(std::errc::invalid_argument));
                     }
-                    h2->stream = h2->connection.open_connect("websocket", utility::move(fields), limit,
-                                                             state_->handshake_status, error);
+                    h2->stream =
+                        h2->connection.open_connect("websocket", utility::move(fields), limit, state_->handshake_status, error);
                     bool compression = false;
                     if (!error && !implements::validate_h2_response(h2->stream->headers(), options.subprotocols, connection->selected,
                                                                     options.enable_permessage_deflate, compression)) {
@@ -138,17 +142,17 @@ namespace rainy::networking::websocket {
 
     result client::send(message_type type, core::text::string_view payload) {
         return state_ && state_->connection ? state_->connection->send(type, payload)
-                         : implements::operation_result(std::make_error_code(std::errc::not_connected));
+                                            : implements::operation_result(std::make_error_code(std::errc::not_connected));
     }
 
     result client::receive(message &out) {
         return state_ && state_->connection ? state_->connection->receive(out)
-                         : implements::operation_result(std::make_error_code(std::errc::not_connected));
+                                            : implements::operation_result(std::make_error_code(std::errc::not_connected));
     }
 
     result client::ping(core::text::string_view payload) {
         return state_ && state_->connection ? state_->connection->ping(payload)
-                         : implements::operation_result(std::make_error_code(std::errc::not_connected));
+                                            : implements::operation_result(std::make_error_code(std::errc::not_connected));
     }
 
     result client::close(close_code code, core::text::string_view reason) {
