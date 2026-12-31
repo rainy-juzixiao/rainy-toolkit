@@ -125,9 +125,7 @@ namespace rainy::networking::http::http3 {
             const auto result = remote ? ::connect(socket_, entry->ai_addr, len) : ::bind(socket_, entry->ai_addr, len);
             bound.size = sizeof(bound.storage);
             if (result == 0 && ::getsockname(socket_, bound.data(), &bound.size) == 0) {
-#if RAINY_USING_WINDOWS
                 connected_ = remote != nullptr;
-#endif
                 if (remote) {
                     remote->size = len;
                     std::memcpy(remote->data(), entry->ai_addr, len);
@@ -180,7 +178,10 @@ namespace rainy::networking::http::http3 {
     }
 
     std::error_code udp_socket::send(core::text::string_view packet, const udp_address &peer) {
-        const auto written = ::sendto(socket_, packet.data(), static_cast<int>(packet.size()), 0, peer.data(), peer.size);
+        // Darwin rejects an explicit destination on a connected UDP socket.
+        const auto size = static_cast<int>(packet.size());
+        const auto written = connected_ ? ::send(socket_, packet.data(), size, 0)
+                                        : ::sendto(socket_, packet.data(), size, 0, peer.data(), peer.size);
         if (written < 0 || static_cast<std::size_t>(written) != packet.size()) {
             return std::make_error_code(std::errc::not_connected);
         }

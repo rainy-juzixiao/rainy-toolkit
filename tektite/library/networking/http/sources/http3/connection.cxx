@@ -23,11 +23,6 @@
 
 #include <limits>
 
-#if defined(RAINY_HTTP3_CI_DIAG)
-#include <cstdio>
-#include <dlfcn.h>
-#endif
-
 namespace rainy::networking::http::http3 {
     namespace {
         using clock = std::chrono::steady_clock;
@@ -158,20 +153,6 @@ namespace rainy::networking::http::http3 {
         }
         const auto callbacks = quic_callbacks(client_);
         const auto path = path_for(local_, peer_);
-#if defined(RAINY_HTTP3_CI_DIAG)
-        const auto image = [](const void *symbol) {
-            Dl_info info{};
-            return dladdr(symbol, &info) && info.dli_fname ? info.dli_fname : "(unknown)";
-        };
-        const auto *runtime = ngtcp2_version(0);
-        const auto *constructor = client_ ? reinterpret_cast<const void *>(&ngtcp2_conn_client_new_versioned)
-                                          : reinterpret_cast<const void *>(&ngtcp2_conn_server_new_versioned);
-        std::fprintf(stderr, "[http3-diag] role=%s header=%s callbacks=%d size=%zu runtime=%s version_image=%s ctor_image=%s\n",
-                     client_ ? "client" : "server", NGTCP2_VERSION, NGTCP2_CALLBACKS_VERSION, sizeof(callbacks),
-                     runtime ? runtime->version_str : "(unknown)", image(reinterpret_cast<const void *>(&ngtcp2_version)),
-                     image(constructor));
-        std::fflush(stderr);
-#endif
         const int status = client_ ? ngtcp2_conn_client_new(&quic_, &destination, &source_id_, &path, NGTCP2_PROTO_VER_V1, &callbacks,
                                                             &settings, &params, nullptr, this)
                                    : ngtcp2_conn_server_new(&quic_, &destination, &source_id_, &path, initial->version, &callbacks,

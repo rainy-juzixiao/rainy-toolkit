@@ -119,9 +119,6 @@ elseif (NOT HTTP3_OPENSSL_ELF_VERIFIED)
 endif ()
 
 target_link_libraries(rainy-toolkit-networking-http PRIVATE PkgConfig::HTTP3_DEPS OpenSSL::SSL OpenSSL::Crypto)
-if (APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" AND DEFINED ENV{GITHUB_ACTIONS})
-    target_compile_definitions(rainy-toolkit-networking-http PRIVATE RAINY_HTTP3_CI_DIAG=1)
-endif ()
 
 set(RAINY_HAS_COMPRESSION 0)
 if (RAINY_ENABLE_COMPRESSION)

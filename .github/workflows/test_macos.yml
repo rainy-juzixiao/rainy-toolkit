@@ -16,9 +16,6 @@ jobs:
   build-and-test:
     name: ${{ matrix.arch }} - ${{ matrix.os }}
     runs-on: ${{ matrix.runner }}
-    env:
-      VCPKG_MAX_CONCURRENCY: "1"
-      CMAKE_BUILD_PARALLEL_LEVEL: "1"
 
     if: |
       github.event_name == 'pull_request' || 
@@ -82,13 +79,7 @@ jobs:
             -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 
       - name: Build (gzip ON)
-        run: cmake --build build-release-on --parallel 1
-
-      - name: Inspect ngtcp2 inputs (gzip ON)
-        if: matrix.arch == 'x86_64'
-        continue-on-error: true
-        shell: bash
-        run: bash .github/inspect-ngtcp2.sh build-release-on
+        run: cmake --build build-release-on -j$(sysctl -n hw.ncpu)
 
       - name: Configure CMake (gzip OFF)
         shell: bash
@@ -108,13 +99,7 @@ jobs:
 
       - name: Build (gzip OFF)
         id: build-off
-        run: cmake --build build-release-off --parallel 1
-
-      - name: Inspect ngtcp2 inputs (gzip OFF)
-        if: matrix.arch == 'x86_64'
-        continue-on-error: true
-        shell: bash
-        run: bash .github/inspect-ngtcp2.sh build-release-off
+        run: cmake --build build-release-off -j$(sysctl -n hw.ncpu)
 
       - name: Run tests (gzip ON)
         run: ctest --test-dir build-release-on --output-on-failure --no-tests=error
