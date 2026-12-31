@@ -174,7 +174,7 @@ namespace rainy::networking::http::implements {
             host.remove_prefix(1);
             host.remove_suffix(1);
         }
-        if (host.empty()) {
+        if (host.empty() || host.size() > max_cookie_domain_bytes) {
             return {};
         }
         for (const unsigned char octet: host) {
@@ -202,15 +202,15 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    rain_fn default_path(const string_view path) -> string {
+    rain_fn default_path(const string_view path) noexcept -> string_view {
         if (path.empty() || path.front() != '/') {
-            return string{"/"};
+            return "/";
         }
         const auto slash = path.rfind('/');
         if (slash == cookie_npos || slash == 0) {
-            return string{"/"};
+            return "/";
         }
-        return string(path.substr(0, slash));
+        return path.substr(0, slash);
     }
 
     rain_fn path_match(const string_view cookie_path, const string_view request_path) noexcept -> bool {
@@ -424,8 +424,17 @@ namespace rainy::networking::http::implements {
         const auto days = days_from_civil(year, static_cast<unsigned>(month), static_cast<unsigned>(day));
         const auto seconds = days * 86400 + static_cast<std::int64_t>(hour) * 3600 + static_cast<std::int64_t>(minute) * 60 +
                              static_cast<std::int64_t>(second);
-        result = std::chrono::system_clock::time_point{
-            std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::seconds{seconds})};
+        using clock = std::chrono::system_clock;
+        using std::chrono::duration_cast;
+        const auto earliest = (clock::time_point::min)();
+        const auto latest = (clock::time_point::max)();
+        if (seconds < duration_cast<std::chrono::seconds>(earliest.time_since_epoch()).count()) {
+            result = earliest;
+        } else if (seconds > duration_cast<std::chrono::seconds>(latest.time_since_epoch()).count()) {
+            result = latest;
+        } else {
+            result = clock::time_point{duration_cast<clock::duration>(std::chrono::seconds{seconds})};
+        }
         return true;
     }
 
@@ -523,25 +532,15 @@ namespace rainy::networking::http::implements {
             result.host_only = true;
             result.domain = host;
         }
-        result.path = has_path ? utility::move(path) : default_path(origin.path());
-        return true;
-    }
-
-    rain_fn equals_entry_string(const string &left, const string_view right) noexcept -> bool {
-        return string_view(left) == right;
-    }
-
-    rain_fn erase_identity(core::collections::vector<cookie_entry> &entries, const string_view name, const string_view domain,
-                           const string_view path) -> void {
-        for (std::size_t index = 0; index < entries.size();) {
-            auto &entry = entries[index];
-            if (equals_entry_string(entry.name, name) && equals_entry_string(entry.domain, domain) &&
-                equals_entry_string(entry.path, path)) {
-                entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(index));
-            } else {
-                ++index;
+        if (!has_path) {
+            const auto fallback = default_path(origin.path());
+            if (fallback.size() > max_cookie_path_bytes) {
+                return false;
             }
+            path = string(fallback);
         }
+        result.path = utility::move(path);
+        return true;
     }
 
     rain_fn purge_expired(core::collections::vector<cookie_entry> &entries, const std::chrono::system_clock::time_point now) -> void {
@@ -573,8 +572,10 @@ namespace rainy::networking::http {
     }
 
     cookie_jar::~cookie_jar() = default;
+
     cookie_jar::cookie_jar(cookie_jar &&right) noexcept = default;
-    cookie_jar &cookie_jar::operator=(cookie_jar &&right) noexcept = default;
+
+    rain_fn cookie_jar::operator=(cookie_jar &&right) noexcept -> cookie_jar & = default;
 
     rain_fn cookie_jar::store(const request_target &origin, const core::text::string_view set_cookie) -> bool {
         if (!state_) {
@@ -594,7 +595,7 @@ namespace rainy::networking::http {
             } else {
                 has_expiry = true;
                 constexpr std::int64_t max_age_cap = 100LL * 365 * 24 * 60 * 60;
-                expires = parsed.max_age > max_age_cap ? std::chrono::system_clock::time_point::max()
+                expires = parsed.max_age > max_age_cap ? (std::chrono::system_clock::time_point::max)()
                                                        : now + std::chrono::seconds{parsed.max_age};
             }
         } else if (parsed.has_expires) {
@@ -602,15 +603,22 @@ namespace rainy::networking::http {
             expires = parsed.expires;
             expired = expires <= now;
         }
+
         foundation::concurrency::lock_guard<foundation::concurrency::mutex> guard(state_->mutex);
-        implements::erase_identity(state_->entries, parsed.name, parsed.domain, parsed.path);
-        implements::purge_expired(state_->entries, now);
+        auto &entries = state_->entries;
+        implements::purge_expired(entries, now);
+        auto existing = entries.begin();
+        while (existing != entries.end() &&
+               (existing->name != parsed.name || existing->domain != parsed.domain || existing->path != parsed.path)) {
+            ++existing;
+        }
         if (expired) {
+            if (existing != entries.end()) {
+                entries.erase(existing);
+            }
             return true;
         }
-        if (state_->entries.size() >= state_->max_entries) {
-            state_->entries.erase(state_->entries.begin());
-        }
+
         implements::cookie_entry entry;
         entry.name = utility::move(parsed.name);
         entry.value = utility::move(parsed.value);
@@ -622,7 +630,15 @@ namespace rainy::networking::http {
         entry.same_site = parsed.same_site;
         entry.has_expiry = has_expiry;
         entry.expires = expires;
-        state_->entries.push_back(utility::move(entry));
+
+        if (existing != entries.end()) {
+            *existing = utility::move(entry);
+        } else {
+            if (entries.size() >= state_->max_entries) {
+                entries.erase(entries.begin());
+            }
+            entries.push_back(utility::move(entry));
+        }
         return true;
     }
 
@@ -637,7 +653,7 @@ namespace rainy::networking::http {
         }
         const auto scheme = implements::lowercase(destination.scheme());
         const bool secure_transport = scheme == "https";
-        auto request_path = destination.path();
+        core::text::string_view request_path(destination.path());
         if (request_path.empty() || request_path.front() != '/') {
             request_path = core::text::string_view{"/"};
         }

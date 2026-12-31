@@ -66,12 +66,16 @@ namespace rainy::networking::http {
          * @brief 上限会被钳制到绝对边界，确保容器不会无界增长。
          */
         explicit cookie_jar(std::size_t max_entries, std::size_t max_cookie_bytes = 4096);
+
         ~cookie_jar();
 
         cookie_jar(cookie_jar &&right) noexcept;
-        cookie_jar &operator=(cookie_jar &&right) noexcept;
+
+        rain_fn operator=(cookie_jar &&right) noexcept -> cookie_jar &;
+
         cookie_jar(const cookie_jar &) = delete;
-        cookie_jar &operator=(const cookie_jar &) = delete;
+
+        rain_fn operator=(const cookie_jar &)->cookie_jar & = delete;
 
         /**
          * \lang english

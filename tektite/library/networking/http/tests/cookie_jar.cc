@@ -155,6 +155,53 @@ TEST_CASE("Cookie jar matches host-only paths, updates, and deletions", "[cookie
     CHECK(jar.header(make_target("http", "example.com", "/")).find("id=") != string_view::npos);
 }
 
+TEST_CASE("Cookie updates preserve creation order and bound derived paths", "[cookie-jar]") {
+    cookie_jar jar;
+    const auto origin = make_target("https", "Portal.Example.com", "/inbox/items/123");
+    REQUIRE(jar.store(origin, "first=1; Domain=.portal.example.com"));
+    REQUIRE(jar.store(origin, "second=2; Path=/inbox/items"));
+    const auto saved = jar.header(origin);
+    REQUIRE(jar.store(origin, "first=3; Path=/inbox/items; Expires=Fri, 31 Dec 9999 23:59:59 GMT"));
+    CHECK(saved == "first=1; second=2");
+    CHECK(jar.header(make_target("https", "portal.example.com", "/inbox/items")) == "first=3; second=2");
+    CHECK(jar.header(make_target("https", "portal.example.com", "/inbox/items-old")).empty());
+    REQUIRE(jar.store(origin, "first=; Expires=Mon, 01 Jan 1601 00:00:00 GMT"));
+    CHECK(jar.header(origin) == "second=2");
+
+    string path = "/";
+    path.append(1024, 'a');
+    path += "/file";
+    const auto deep = make_target("https", "portal.example.com", path);
+    CHECK_FALSE(jar.store(deep, "deep=1"));
+    REQUIRE(jar.store(deep, "root=1; Path=/"));
+    CHECK(jar.header(deep) == "root=1");
+
+    string host;
+    host.append(256, 'x');
+    CHECK_FALSE(jar.store(make_target("https", host, "/"), "oversize=1"));
+}
+
+TEST_CASE("Cookie state moves with the client and remains private", "[cookie-jar][network]") {
+    local_server host;
+    install_cookie_routes(host.service);
+    host.start();
+
+    client_options options;
+    options.enable_cookies = true;
+    options.timeout = std::chrono::seconds{3};
+    client original(host.url(), options);
+    client other(host.url(), options);
+    REQUIRE(original.get("/set"));
+    client moved(rainy::utility::move(original));
+    original.clear_cookies();
+    const auto isolated = other.get("/echo");
+    REQUIRE(isolated);
+    CHECK(isolated->body().empty());
+    const auto reply = moved.get("/echo?mode=move");
+    REQUIRE(reply);
+    CHECK(reply->body() == "first=one; second=two; third=three");
+}
+
 TEST_CASE("Cookie jar rejects domain spoofing and does not extend to subdomains", "[cookie-jar]") {
     cookie_jar jar;
     const auto example = make_target("https", "Example.COM", "/dir/page");
