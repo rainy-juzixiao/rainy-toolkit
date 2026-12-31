@@ -83,137 +83,192 @@ namespace rainy::networking::http::implements {
             thread_.join();
         }
     }
+
+    using filters = core::collections::vector<core::memory::shared_ptr<server::middleware>>;
+
+    enum class route_match_kind {
+        exact,
+        required_parameter,
+        optional_parameter,
+        wildcard
+    };
+
+    struct route_entry {
+        core::text::string method;
+        core::text::string pattern;
+        server::handler_type handler;
+        route_match_kind kind;
+        filters local;
+    };
+
+    using route_ptr = core::memory::shared_ptr<route_entry>;
+    using route_table = core::collections::vector<route_ptr>;
+
+    rain_fn view(const core::text::string &text) noexcept -> core::text::string_view {
+        return {text.data(), text.size()};
+    }
+
+    rain_fn is_parameter(const core::text::string_view part) noexcept -> bool {
+        return part.size() > 2 && part.front() == '{' && part.back() == '}';
+    }
+
+    rain_fn is_optional_parameter(const core::text::string_view part) noexcept -> bool {
+        return part.size() > 3 && part.front() == '{' && part.back() == '}' && part[part.size() - 2] == '?';
+    }
+
+    rain_fn is_wildcard_pattern(const core::text::string_view pattern) noexcept -> bool {
+        return pattern == "*" || pattern.ends_with("/*");
+    }
+
+    rain_fn trailing_optional(const core::text::string_view pattern) noexcept -> bool {
+        const auto slash = pattern.rfind('/');
+        return is_optional_parameter(slash == core::text::string_view::npos ? pattern : pattern.substr(slash + 1));
+    }
+
+    rain_fn has_parameter(core::text::string_view pattern) -> bool {
+        for (;;) {
+            const auto slash = pattern.find('/');
+            if (pattern == "*" || is_parameter(pattern.substr(0, slash))) {
+                return true;
+            }
+            if (slash == core::text::string_view::npos) {
+                return false;
+            }
+            pattern = pattern.substr(slash + 1);
+        }
+    }
+
+    rain_fn classify_route(const core::text::string_view pattern) -> route_match_kind {
+        if (is_wildcard_pattern(pattern)) {
+            return route_match_kind::wildcard;
+        }
+        if (!has_parameter(pattern)) {
+            return route_match_kind::exact;
+        }
+        return trailing_optional(pattern) ? route_match_kind::optional_parameter : route_match_kind::required_parameter;
+    }
+
+    rain_fn match_path(core::text::string_view pattern, core::text::string_view path, header_fields &parameters) -> bool {
+        const auto original_pattern = pattern;
+        const auto original_path = path;
+        for (;;) {
+            if (pattern == "*") {
+                parameters.push_back({"*", core::text::string(path)});
+                return true;
+            }
+            const auto next_pattern = pattern.find('/');
+            const auto next_path = path.find('/');
+            const auto part = pattern.substr(0, next_pattern);
+            const auto value = path.substr(0, next_path);
+            if (is_optional_parameter(part) && next_pattern == core::text::string_view::npos) {
+                if (next_path != core::text::string_view::npos) {
+                    return false;
+                }
+                if (value.empty()) {
+                    return original_path == "/" && original_pattern.size() == part.size() + 1 && original_pattern.front() == '/';
+                }
+                parameters.push_back({core::text::string(part.substr(1, part.size() - 3)), core::text::string(value)}); // NOLINT
+                return true;
+            }
+            if (is_parameter(part)) {
+                if (value.empty()) {
+                    return false;
+                }
+                parameters.push_back({core::text::string(part.substr(1, part.size() - 2)), core::text::string(value)}); // NOLINT
+            } else if (part != value) {
+                return false;
+            }
+            if (next_pattern == core::text::string_view::npos || next_path == core::text::string_view::npos) {
+                if (next_pattern != core::text::string_view::npos && next_path == core::text::string_view::npos) {
+                    const auto remaining = pattern.substr(next_pattern + 1);
+                    return !remaining.empty() && is_optional_parameter(remaining);
+                }
+                return next_pattern == next_path;
+            }
+            pattern = pattern.substr(next_pattern + 1);
+            path = path.substr(next_path + 1);
+        }
+    }
+
+    rain_fn remember_method(core::collections::vector<core::text::string> &methods, const core::text::string &method) -> void {
+        for (const auto &existing: methods) {
+            if (existing == method) {
+                return;
+            }
+        }
+        methods.emplace_back(method);
+    }
+
+    rain_fn dispatch_request(const route_table &routes, const request &message, header_fields &parameters, route_ptr &selected)
+        -> response {
+        const auto path = view(message.target().path());
+        int best = static_cast<int>(route_match_kind::wildcard) + 1;
+        for (const auto &entry: routes) {
+            const auto rank = static_cast<int>(entry->kind);
+            if (rank >= best) {
+                continue;
+            }
+            header_fields ignored;
+            const bool matched = entry->kind == route_match_kind::exact ? view(entry->pattern) == path
+                                                                        : match_path(view(entry->pattern), path, ignored);
+            if (matched) {
+                best = rank;
+            }
+        }
+        if (best > static_cast<int>(route_match_kind::wildcard)) {
+            return response{http_code::not_found};
+        }
+        route_ptr fallback;
+        header_fields fallback_params;
+        core::collections::vector<core::text::string> allowed;
+        for (const auto &entry: routes) {
+            if (static_cast<int>(entry->kind) != best) {
+                continue;
+            }
+            header_fields matched_params;
+            if (entry->kind == route_match_kind::exact) {
+                if (view(entry->pattern) != path) {
+                    continue;
+                }
+            } else if (!match_path(view(entry->pattern), path, matched_params)) {
+                continue;
+            }
+            if (entry->method == message.method()) {
+                selected = entry;
+                parameters = utility::move(matched_params);
+                return {};
+            }
+            if (message.method() == "HEAD" && entry->method == "GET" && !fallback) {
+                fallback = entry;
+                fallback_params = utility::move(matched_params);
+            }
+            remember_method(allowed, entry->method);
+            if (entry->method == "GET") {
+                remember_method(allowed, "HEAD");
+            }
+        }
+        if (fallback) {
+            selected = utility::move(fallback);
+            parameters = utility::move(fallback_params);
+            return {};
+        }
+        if (allowed.empty()) {
+            return response{http_code::not_found};
+        }
+        core::text::string allow;
+        for (const auto &method: allowed) {
+            if (!allow.empty()) {
+                allow += ", ";
+            }
+            allow += method;
+        }
+        response reply{http_code::method_not_allowed};
+        reply.header("Allow", view(allow));
+        return reply;
+    }
 }
 
 namespace rainy::networking::http {
-    namespace {
-
-        using filters = core::collections::vector<core::memory::shared_ptr<server::middleware>>;
-
-        struct route_entry {
-            core::text::string method;
-            core::text::string pattern;
-            server::handler_type handler;
-            bool parameterized;
-            filters local;
-        };
-
-        using route_ptr = core::memory::shared_ptr<route_entry>;
-        using route_table = core::collections::vector<route_ptr>;
-
-        core::text::string_view view(const core::text::string &text) noexcept {
-            return {text.data(), text.size()};
-        }
-
-        bool is_parameter(const core::text::string_view part) noexcept {
-            return part.size() > 2 && part.front() == '{' && part.back() == '}';
-        }
-
-        bool has_parameter(core::text::string_view pattern) {
-            for (;;) {
-                const auto slash = pattern.find('/');
-                if (pattern == "*" || is_parameter(pattern.substr(0, slash))) {
-                    return true;
-                }
-                if (slash == core::text::string_view::npos) {
-                    return false;
-                }
-                pattern = pattern.substr(slash + 1);
-            }
-        }
-
-        bool match_path(core::text::string_view pattern, core::text::string_view path, header_fields &parameters) {
-            for (;;) {
-                if (pattern == "*") {
-                    parameters.push_back({"*", core::text::string(path)});
-                    return true;
-                }
-                const auto next_pattern = pattern.find('/');
-                const auto next_path = path.find('/');
-                const auto part = pattern.substr(0, next_pattern);
-                const auto value = path.substr(0, next_path);
-                if (is_parameter(part)) {
-                    if (value.empty()) {
-                        return false;
-                    }
-                    parameters.push_back({core::text::string(part.substr(1, part.size() - 2)), core::text::string(value)}); // NOLINT
-                } else if (part != value) {
-                    return false;
-                }
-                if (next_pattern == core::text::string_view::npos || next_path == core::text::string_view::npos) {
-                    return next_pattern == next_path;
-                }
-                pattern = pattern.substr(next_pattern + 1);
-                path = path.substr(next_path + 1);
-            }
-        }
-
-        void remember_method(core::collections::vector<core::text::string> &methods, const core::text::string &method) {
-            for (const auto &existing: methods) {
-                if (existing == method) {
-                    return;
-                }
-            }
-            methods.emplace_back(method);
-        }
-
-        response dispatch_request(const route_table &routes, const request &message, header_fields &parameters, route_ptr &selected) {
-            const auto path = view(message.target().path());
-            const bool exact = core::algorithm::any_of(routes.begin(), routes.end(), [&](const auto &entry) {
-                return !entry->parameterized && view(entry->pattern) == path;
-            });
-
-            const bool named = !exact && core::algorithm::any_of(routes.begin(), routes.end(), [&](const auto &entry) {
-                header_fields ignored;
-                return entry->parameterized && !view(entry->pattern).ends_with("/*") && view(entry->pattern) != "*" &&
-                       match_path(view(entry->pattern), path, ignored);
-            });
-            route_ptr fallback;
-            header_fields fallback_params;
-            core::collections::vector<core::text::string> allowed;
-            for (const auto &entry: routes) {
-                if (named && (view(entry->pattern).ends_with("/*") || view(entry->pattern) == "*")) {
-                    continue;
-                }
-                header_fields matched_params;
-                if (exact ? entry->parameterized || view(entry->pattern) != path
-                          : !match_path(view(entry->pattern), path, matched_params)) {
-                    continue;
-                }
-                if (entry->method == message.method()) {
-                    selected = entry;
-                    parameters = utility::move(matched_params);
-                    return {};
-                }
-                if (message.method() == "HEAD" && entry->method == "GET" && !fallback) {
-                    fallback = entry;
-                    fallback_params = utility::move(matched_params);
-                }
-                remember_method(allowed, entry->method);
-                if (entry->method == "GET") {
-                    remember_method(allowed, "HEAD");
-                }
-            }
-            if (fallback) {
-                selected = utility::move(fallback);
-                parameters = utility::move(fallback_params);
-                return {};
-            }
-            if (allowed.empty()) {
-                return response{http_code::not_found};
-            }
-            core::text::string allow;
-            for (const auto &method: allowed) {
-                if (!allow.empty()) {
-                    allow += ", ";
-                }
-                allow += method;
-            }
-            response reply{http_code::method_not_allowed};
-            reply.header("Allow", view(allow));
-            return reply;
-        }
-    }
 
     struct server::state {
         explicit state(server_options configuration) : options(utility::move(configuration)) {
@@ -221,8 +276,8 @@ namespace rainy::networking::http {
 
         const server_options options;
         mutable foundation::concurrency::mutex mutex;
-        route_table routes;
-        filters global;
+        implements::route_table routes;
+        implements::filters global;
         std::error_code error;
         core::memory::nebula_ptr<implements::server_backend> backend;
     };
@@ -245,13 +300,14 @@ namespace rainy::networking::http {
     server &server::route(const core::text::string_view method, const core::text::string_view pattern, handler_type handler) {
         if (state_ && handler) {
             foundation::concurrency::unique_lock lock(state_->mutex);
-            auto entry = core::memory::make_shared<route_entry>(route_entry{core::text::string(method),
-                                                                            core::text::string(pattern),
-                                                                            utility::move(handler),
-                                                                            has_parameter(pattern),
-                                                                            {}}); // NOLINT
+            auto entry =
+                core::memory::make_shared<implements::route_entry>(implements::route_entry{core::text::string(method),
+                                                                                           core::text::string(pattern),
+                                                                                           utility::move(handler),
+                                                                                           implements::classify_route(pattern),
+                                                                                           {}}); // NOLINT
             for (auto &registered: state_->routes) {
-                if (view(registered->method) == method && view(registered->pattern) == pattern) {
+                if (implements::view(registered->method) == method && implements::view(registered->pattern) == pattern) {
                     registered = utility::move(entry);
                     return *this;
                 }
@@ -335,8 +391,8 @@ namespace rainy::networking::http {
             }
             full += entry->pattern;
             entry->pattern = utility::move(full);
-            entry->parameterized = has_parameter(view(entry->pattern));
-            filters chain = nested.state_->global;
+            entry->kind = implements::classify_route(implements::view(entry->pattern));
+            implements::filters chain = nested.state_->global;
             for (const auto &local: entry->local) {
                 chain.emplace_back(local);
             }
@@ -403,8 +459,8 @@ namespace rainy::networking::http {
         if (!state_) {
             return std::make_error_code(std::errc::not_connected);
         }
-        route_table snapshot;
-        filters global;
+        implements::route_table snapshot;
+        implements::filters global;
         implements::server_backend *backend;
         {
             foundation::concurrency::unique_lock lock(state_->mutex);
@@ -420,8 +476,8 @@ namespace rainy::networking::http {
         }
         return backend->serve(
             [routes = utility::move(snapshot), global = utility::move(global), options = state_->options](request &message) {
-                route_ptr selected;
-                auto fallback = dispatch_request(routes, message, message.path_params_, selected);
+                implements::route_ptr selected;
+                auto fallback = implements::dispatch_request(routes, message, message.path_params_, selected);
                 const auto invoke = [&](auto &self, std::size_t index) -> response {
                     if (index >= global.size() && (!selected || index - global.size() >= selected->local.size())) {
                         return selected ? selected->handler(message) : fallback;

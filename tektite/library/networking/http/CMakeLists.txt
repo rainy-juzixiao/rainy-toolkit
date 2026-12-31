@@ -154,6 +154,11 @@ if (WIN32)
     target_link_libraries(rainy-toolkit-networking-http PRIVATE ws2_32)
 endif ()
 
+add_library(rainy-toolkit-networking-http-json INTERFACE)
+target_link_libraries(rainy-toolkit-networking-http-json INTERFACE
+        rainy-toolkit-networking-http
+        rainy-toolkit-foundation-willow)
+
 if (RAINY_ENABLE_TESTING)
     set(HTTP_TEST_FILES "")
     rainy_load_flodar_files("${CMAKE_CURRENT_SOURCE_DIR}/tests" ".cc" HTTP_TEST_FILES)
@@ -162,12 +167,25 @@ if (RAINY_ENABLE_TESTING)
     catch_discover_tests(rainy-toolkit-networking-http-unit-test)
     set_target_properties(rainy-toolkit-networking-http-unit-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     unset(HTTP_TEST_FILES)
+
+    set(HTTP_JSON_TEST_FILES "")
+    rainy_load_flodar_files("${CMAKE_CURRENT_SOURCE_DIR}/tests-json" ".cc" HTTP_JSON_TEST_FILES)
+    add_executable(rainy-toolkit-networking-http-json-unit-test ${HTTP_JSON_TEST_FILES})
+    target_link_libraries(rainy-toolkit-networking-http-json-unit-test PRIVATE
+            Catch2::Catch2WithMain
+            rainy-toolkit-networking-http-json)
+    catch_discover_tests(rainy-toolkit-networking-http-json-unit-test)
+    set_target_properties(rainy-toolkit-networking-http-json-unit-test PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    unset(HTTP_JSON_TEST_FILES)
 endif ()
 
 install(TARGETS rainy-toolkit-networking-http EXPORT rainy-toolkit-targets
         RUNTIME DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/bin
         LIBRARY DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/lib
         ARCHIVE DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/lib)
+
+install(TARGETS rainy-toolkit-networking-http-json EXPORT rainy-toolkit-targets)
 
 install(DIRECTORY include/ DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/include)
 
