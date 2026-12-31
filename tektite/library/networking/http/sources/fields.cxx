@@ -24,11 +24,11 @@ namespace rainy::networking::http::implements {
     using core::text::string_view;
     constexpr auto npos = string_view::npos;
 
-    rain_fn alnum(char c) -> bool {
+    static rain_fn alnum(char c) -> bool {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
     }
 
-    rain_fn hex(char c) -> int {
+    static rain_fn hex(char c) -> int {
         if (c >= '0' && c <= '9') {
             return c - '0';
         }
@@ -41,7 +41,7 @@ namespace rainy::networking::http::implements {
         return -1;
     }
 
-    rain_fn trim(string_view s) -> string_view {
+    static rain_fn trim(string_view s) -> string_view {
         while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
             s = s.substr(1);
         }
@@ -51,14 +51,14 @@ namespace rainy::networking::http::implements {
         return s;
     }
 
-    rain_fn take(string_view &s, char delimiter) -> string_view {
+    static rain_fn take(string_view &s, char delimiter) -> string_view {
         auto pos = s.find(delimiter);
         auto part = s.substr(0, pos);
         s = pos == npos ? string_view{} : s.substr(pos + 1);
         return part;
     }
 
-    rain_fn clean(string_view s) -> bool {
+    static rain_fn clean(string_view s) -> bool {
         for (unsigned char c: s) {
             if (c < 32 || c == 127) {
                 return false;
@@ -67,7 +67,7 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    rain_fn token(string_view s) -> bool {
+    static rain_fn token(string_view s) -> bool {
         for (char c: s) {
             if (!alnum(c) && string_view{"!#$%&'*+-.^_`|~"}.find(c) == npos) {
                 return false;
@@ -76,13 +76,13 @@ namespace rainy::networking::http::implements {
         return !s.empty();
     }
 
-    rain_fn require_field(bool ok) -> void {
+    static rain_fn require_field(bool ok) -> void {
         if (!ok) {
             throw core::exceptions::logic::logic_error("invalid HTTP field");
         }
     }
 
-    rain_fn cookie_pair(string_view name, string_view value) -> string {
+    static rain_fn cookie_pair(string_view name, string_view value) -> string {
         require_field(token(name));
         for (unsigned char c: value) {
             require_field(c > 32 && c < 127 && c != '"' && c != ',' && c != ';' && c != '\\');
@@ -90,7 +90,7 @@ namespace rainy::networking::http::implements {
         return string(name) + "=" + string(value);
     }
 
-    rain_fn boundary_ok(string_view s) -> bool {
+    static rain_fn boundary_ok(string_view s) -> bool {
         if (s.empty() || s.size() > 70 || s.back() == ' ') {
             return false;
         }
@@ -103,7 +103,7 @@ namespace rainy::networking::http::implements {
     }
 
     // Parse semicolon parameters without splitting quoted filenames at embedded semicolons.
-    rain_fn attributes(string_view text, string_view kind, header_fields &fields) -> bool {
+    static rain_fn attributes(string_view text, string_view kind, header_fields &fields) -> bool {
         if (!ascii_iequals(trim(take(text, ';')), kind)) {
             return false;
         }
@@ -160,7 +160,7 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    rain_fn quote(string_view text) -> string {
+    static rain_fn quote(string_view text) -> string {
         require_field(clean(text));
         string out{"\""};
         for (char c: text) {
@@ -173,7 +173,7 @@ namespace rainy::networking::http::implements {
         return out;
     }
 
-    rain_fn parse_part_headers(string_view raw, multipart_part_info &info) -> bool {
+    static rain_fn parse_part_headers(string_view raw, multipart_part_info &info) -> bool {
         bool disposition = false, named = false;
         info.name.clear();
         info.filename.reset();
@@ -205,13 +205,16 @@ namespace rainy::networking::http::implements {
                     }
                 }
             } else if (ascii_iequals(name, "Content-Type")) {
+                if (!info.content_type.empty() || trim(line).empty()) {
+                    return false;
+                }
                 info.content_type = string(trim(line));
             }
         }
         return named;
     }
 
-    rain_fn part_headers(string_view raw, form_part &part) -> bool {
+    static rain_fn part_headers(string_view raw, form_part &part) -> bool {
         multipart_part_info info;
         if (!parse_part_headers(raw, info)) {
             return false;
@@ -224,7 +227,7 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    rain_fn replace_type(header_fields &fields, string value) -> void {
+    static rain_fn replace_type(header_fields &fields, string value) -> void {
         header_fields updated;
         for (auto &f: fields) {
             if (!ascii_iequals(f.name, "Content-Type")) {
@@ -235,7 +238,7 @@ namespace rainy::networking::http::implements {
         fields = utility::move(updated);
     }
 
-    rain_fn first(parameter_values values) -> core::container::optional<string> {
+    static rain_fn first(parameter_values values) -> core::container::optional<string> {
         if (values.empty()) {
             return {};
         }
@@ -446,7 +449,7 @@ namespace rainy::networking::http::implements {
                     part_size_ = 0;
                     return {};
                 }
-                if (size > limits_.max_header_size && size - limits_.max_header_size > 4) {
+                if (size > limits_.max_header_size && size - limits_.max_header_size >= 4) {
                     return std::make_error_code(std::errc::message_size);
                 }
             }
@@ -595,7 +598,9 @@ namespace rainy::networking::http::implements {
         }
 
         multipart_writer(const multipart_writer &) = delete;
-        multipart_writer &operator=(const multipart_writer &) = delete;
+
+        rain_fn operator=(const multipart_writer &)->multipart_writer & = delete;
+
         multipart_writer(multipart_writer &&) noexcept = default;
 
         rain_fn produce(string &output, std::size_t maximum) -> std::error_code {

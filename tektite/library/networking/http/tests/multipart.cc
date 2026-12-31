@@ -519,6 +519,28 @@ TEST_CASE("multipart streaming reader keeps boundary prefixes and false delimite
     CHECK(got.parts[0].data == tricky);
 }
 
+TEST_CASE("multipart streaming handles a full length boundary at EOF and an optional epilogue", "[multipart]") {
+    const string boundary(70, 'b');
+    const string prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\n";
+    const string payload = "before\r\n--" + boundary + "-X";
+    const string body = prefix + payload + "\r\n--" + boundary + "--";
+    for (const auto suffix: {"", "\r\n", "\r\nepilogue"}) {
+        const string wire = body + suffix;
+        std::error_code error;
+        const auto buffered = parse_multipart(wire, content_type_for(boundary), error);
+        REQUIRE_FALSE(error);
+        REQUIRE(buffered.size() == 1);
+        REQUIRE(buffered[0].data == payload);
+
+        collect_result got;
+        collect_parts(streaming_request(wire, boundary, 1), multipart_limits{}, got);
+        REQUIRE(got.success);
+        REQUIRE(got.parts.size() == 1);
+        CHECK(got.parts[0].data == buffered[0].data);
+        CHECK(got.ends == 1);
+    }
+}
+
 TEST_CASE("multipart streaming reader rejects invalid content types, framing and headers", "[multipart]") {
     const string boundary = "B";
     captured_parts one;
@@ -590,6 +612,8 @@ TEST_CASE("multipart streaming reader rejects invalid content types, framing and
         headers.emplace_back("Content-Disposition: form-data; name=\"a\"\r\nBad Header: x");
         headers.emplace_back("Content-Disposition: form-data; name=\"a\"\r\nX: a\rb");
         headers.emplace_back("Content-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain\rX");
+        headers.emplace_back("Content-Disposition: form-data; name=\"a\"\r\nContent-Type: ");
+        headers.emplace_back("Content-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain\r\ncontent-type: text/html");
         for (const auto &header: headers) {
             const string body = "--B\r\n" + header + "\r\n\r\ndata\r\n--B--\r\n";
             collect_result got;
@@ -1102,6 +1126,22 @@ TEST_CASE("multipart streaming writer reports boundary conflicts and invalid inp
         body_source source = make_multipart_source(move(inputs), "ErrorBoundary");
         string wire;
         CHECK(drain_source(source, 16384, wire) == std::errc::permission_denied);
+    }
+    SECTION("oversized source blocks are rejected before reaching the wire") {
+        multipart_part_sources inputs;
+        multipart_part_source part;
+        part.info.name = "file";
+        part.source = [](string &block, std::size_t maximum) -> std::error_code {
+            block.resize(maximum + 1, 'x');
+            return {};
+        };
+        inputs.push_back(move(part));
+        auto source = make_multipart_source(move(inputs), "Oversize");
+        string output;
+        CHECK(source(output, 16384) == std::errc::message_size);
+        output.clear();
+        CHECK(source(output, 16384) == std::errc::message_size);
+        CHECK(output.empty());
     }
     SECTION("zero maximum") {
         multipart_part_sources inputs;

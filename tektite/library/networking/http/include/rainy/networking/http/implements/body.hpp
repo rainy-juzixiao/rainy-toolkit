@@ -37,11 +37,11 @@ namespace rainy::networking::http::implements {
         std::error_code error;
     };
 
-    struct RAINY_TOOLKIT_API body_access {
+    struct body_access {
         static bool upload(const request &value) noexcept;
         static body_source take(const request &value);
         static body_source take(const response &value);
-        static core::memory::shared_ptr<body_stream> attach(request &value, body_source source);
+        static RAINY_TOOLKIT_API rain_fn attach(request &value, body_source source) -> core::memory::shared_ptr<body_stream>;
         static std::error_code consume(const core::memory::shared_ptr<body_stream> &state, const request *owner, body_sink &sink);
         static void expire(const core::memory::shared_ptr<body_stream> &state) noexcept;
         static std::error_code error(const core::memory::shared_ptr<body_stream> &state) noexcept;
