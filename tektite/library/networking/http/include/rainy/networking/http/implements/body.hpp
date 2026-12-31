@@ -27,7 +27,8 @@ namespace rainy::networking::http::implements {
     std::error_code push_body(body_sink &sink, core::text::string_view bytes) noexcept;
 
     struct body_stream {
-        explicit body_stream(body_source source, bool inbound = false) : next(utility::move(source)), incoming(inbound) {}
+        explicit body_stream(body_source source, bool inbound = false) : next(utility::move(source)), incoming(inbound) {
+        }
         mutable foundation::concurrency::mutex mutex;
         body_source next;
         const bool incoming;
@@ -36,7 +37,7 @@ namespace rainy::networking::http::implements {
         std::error_code error;
     };
 
-    struct body_access {
+    struct RAINY_TOOLKIT_API body_access {
         static bool upload(const request &value) noexcept;
         static body_source take(const request &value);
         static body_source take(const response &value);
