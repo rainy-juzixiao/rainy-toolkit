@@ -16,6 +16,7 @@
 #include <rainy/core/algorithm/basic_algorithm.hpp>
 #include <rainy/core/mechanism/pattern_matching.hpp>
 #include <rainy/networking/http/client.hpp>
+#include <rainy/networking/http/cookie_jar.hpp>
 #include <rainy/networking/http/implements/compression.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/reactor.hpp>
@@ -28,6 +29,7 @@ namespace rainy::networking::http {
         std::error_code base_error;
         std::error_code backend_error;
         core::memory::nebula_ptr<implements::client_backend> backend;
+        cookie_jar cookies;
     };
 
     client::client() : client(client_options{}) {
@@ -232,6 +234,13 @@ namespace rainy::networking::http {
         }
 
         request outgoing = message;
+        bool explicit_cookie = false;
+        for (const auto &field: message.headers()) {
+            if (implements::ascii_iequals(field.name, "Cookie")) {
+                explicit_cookie = true;
+                break;
+            }
+        }
         const auto proxy_authorization = [](const header_field &field) {
             return implements::ascii_iequals(field.name, "Proxy-Authorization");
         };
@@ -292,6 +301,27 @@ namespace rainy::networking::http {
                 target.path("/");
             }
             outgoing.target(target);
+            if (state_->options.enable_cookies) {
+                header_fields headers;
+                for (const auto &field: outgoing.headers()) {
+                    if (!implements::ascii_iequals(field.name, "Cookie")) {
+                        headers.push_back(field);
+                    }
+                }
+                if (redirects == 0 && explicit_cookie) {
+                    for (const auto &field: message.headers()) {
+                        if (implements::ascii_iequals(field.name, "Cookie")) {
+                            headers.push_back(field);
+                        }
+                    }
+                } else {
+                    auto cookie = state_->cookies.header(target);
+                    if (!cookie.empty()) {
+                        headers.push_back({"Cookie", utility::move(cookie)});
+                    }
+                }
+                outgoing.headers(utility::move(headers));
+            }
             const auto policy = state_->options.redirects;
             const auto location_of = [](const response &value) -> core::text::string_view {
                 for (const auto &field: value.headers()) {
@@ -374,6 +404,13 @@ namespace rainy::networking::http {
             auto reply = state_->options.auto_decompress
                              ? state_->backend->send(outgoing, select, limit)
                              : (sink ? state_->backend->send(outgoing, select, limit) : state_->backend->send(outgoing, limit));
+            if (reply && state_->options.enable_cookies) {
+                for (const auto &field: reply->headers()) {
+                    if (implements::ascii_iequals(field.name, "Set-Cookie")) {
+                        state_->cookies.store(target, view(field.value));
+                    }
+                }
+            }
             if (reply && state_->options.auto_decompress && !followable(*reply)) {
 #if RAINY_HAS_COMPRESSION
                 if (decoding) {
@@ -433,6 +470,12 @@ namespace rainy::networking::http {
     void client::close_idle_connections() noexcept {
         if (state_ && state_->backend) {
             state_->backend->close_idle();
+        }
+    }
+
+    rain_fn client::clear_cookies() noexcept -> void {
+        if (state_) {
+            state_->cookies.clear();
         }
     }
 }

@@ -114,6 +114,22 @@ namespace rainy::networking::http {
          * @brief 独立于传输字节限额限制解压后的响应字节数。零表示不限。
          */
         std::size_t max_decoded_body_size{16u * 1024u * 1024u};
+        /**
+         * \lang english
+         * @brief Enables this client's private in-memory cookie jar. Disabled by default.
+         *
+         * @brief Each response, including intermediate redirect responses, stores every Set-Cookie
+         * field independently. Matched cookies are recomputed for every request hop, explicit
+         * Cookie headers take priority on the original request, and cross-origin redirects never
+         * forward the original Cookie or Authorization.
+         *
+         * \lang simp-chinese
+         * @brief 启用此客户端私有的内存 Cookie 容器。默认关闭。
+         *
+         * @brief 每个响应（包括重定向中间响应）都会独立保存每个 Set-Cookie 字段。每一跳请求都会
+         * 重新匹配 Cookie；原始请求中显式设置的 Cookie 优先；跨源重定向绝不转发原来的 Cookie 或 Authorization。
+         */
+        bool enable_cookies{false};
     };
 
     /**
@@ -273,6 +289,15 @@ namespace rainy::networking::http {
          * @brief 释放客户端持有的空闲资源。
          */
         void close_idle_connections() noexcept;
+
+        /**
+         * \lang english
+         * @brief Removes all cookies stored by this client.
+         *
+         * \lang simp-chinese
+         * @brief 清除此客户端保存的全部 Cookie。
+         */
+        rain_fn clear_cookies() noexcept -> void;
 
 #if RAINY_HAS_CXX20
         rain_fn async_send(request message) -> async_result;
