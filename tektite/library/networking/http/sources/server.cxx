@@ -104,7 +104,7 @@ namespace rainy::networking::http::implements {
     using route_ptr = core::memory::shared_ptr<route_entry>;
     using route_table = core::collections::vector<route_ptr>;
 
-    rain_fn view(const core::text::string &text) noexcept -> core::text::string_view {
+    static rain_fn view(const core::text::string &text) noexcept -> core::text::string_view {
         return {text.data(), text.size()};
     }
 
@@ -181,7 +181,7 @@ namespace rainy::networking::http::implements {
             if (next_pattern == core::text::string_view::npos || next_path == core::text::string_view::npos) {
                 if (next_pattern != core::text::string_view::npos && next_path == core::text::string_view::npos) {
                     const auto remaining = pattern.substr(next_pattern + 1);
-                    return !remaining.empty() && is_optional_parameter(remaining);
+                    return remaining.find('/') == core::text::string_view::npos && is_optional_parameter(remaining);
                 }
                 return next_pattern == next_path;
             }

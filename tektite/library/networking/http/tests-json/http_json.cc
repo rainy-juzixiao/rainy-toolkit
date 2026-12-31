@@ -185,9 +185,14 @@ namespace {
             CHECK(value->is_null());
         }
 
-        const char *media_types[] = {"Application/JSON; charset=UTF-8", "application/json; charset=\"utf-8\"",
-                                     "application/json; version=1",     "application/problem+json",
-                                     "application/vnd.api+JSON",        " application/json ; charset=utf8 "};
+        const char *media_types[] = {"Application/JSON; charset=UTF-8",
+                                     "application/json; charset=\"utf-8\"",
+                                     "application/json; profile=\"item;a=b\"; charset=UTF-8",
+                                     "application/json; profile=\"a;b\"",
+                                     "application/json; version=1",
+                                     "application/problem+json",
+                                     "application/vnd.api+JSON",
+                                     " application/json ; charset=utf8 "};
         for (const auto *media_type: media_types) {
             CAPTURE(media_type);
             std::error_code error;
@@ -202,6 +207,10 @@ namespace {
         const char *media_types[] = {"",
                                      "text/plain",
                                      "application/xml",
+                                     "application/bad name+json",
+                                     "application/json; version=\"open",
+                                     "application/json; version=has spaces",
+                                     "application/json; charset=utf8; Charset=utf-8",
                                      "json",
                                      "application/",
                                      "/json",

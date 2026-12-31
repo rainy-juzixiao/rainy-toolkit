@@ -22,6 +22,7 @@
 #include <rainy/foundation/willow/document.hpp>
 #include <rainy/foundation/willow/json.hpp>
 #include <rainy/networking/http/client.hpp>
+#include <rainy/networking/http/fields.hpp>
 #include <rainy/networking/http/request.hpp>
 #include <rainy/networking/http/response.hpp>
 #include <rainy/networking/http/result.hpp>
@@ -30,17 +31,6 @@
 namespace rainy::networking::http::implements {
     RAINY_NODISCARD RAINY_INLINE rain_fn json_view(const core::text::string &value) noexcept -> core::text::string_view {
         return {value.data(), value.size()};
-    }
-
-    RAINY_NODISCARD RAINY_INLINE rain_fn json_trim_ows(const core::text::string_view value) noexcept -> core::text::string_view {
-        auto result = value;
-        while (!result.empty() && (result.front() == ' ' || result.front() == '\t')) {
-            result = result.substr(1);
-        }
-        while (!result.empty() && (result.back() == ' ' || result.back() == '\t')) {
-            result = result.substr(0, result.size() - 1);
-        }
-        return result;
     }
 
     RAINY_NODISCARD RAINY_INLINE rain_fn json_ascii_iequals(const core::text::string_view left,
@@ -107,54 +97,23 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
-    RAINY_NODISCARD RAINY_INLINE rain_fn json_media_type_valid(const core::text::string_view header) noexcept -> bool {
-        const auto value = json_trim_ows(header);
-        if (value.empty()) {
+    RAINY_NODISCARD RAINY_INLINE rain_fn json_media_type_valid(const core::text::string_view header) -> bool {
+        core::text::string_view type, subtype;
+        header_fields parameters;
+        if (!parse_media_type(header, type, subtype, parameters) || !json_ascii_iequals(type, "application")) {
             return false;
         }
-        const auto separator = value.find(';');
-        const auto media = json_trim_ows(value.substr(0, separator));
-        const auto slash = media.find('/');
-        if (slash == core::text::string_view::npos || slash == 0 || slash + 1 >= media.size() ||
-            media.find('/', slash + 1) != core::text::string_view::npos) {
+        if (!json_ascii_iequals(subtype, "json") &&
+            (subtype.size() <= 5 || !json_ascii_iequals(subtype.substr(subtype.size() - 5), "+json"))) {
             return false;
         }
-        const auto type = media.substr(0, slash);
-        const auto subtype = media.substr(slash + 1);
-        if (!json_ascii_iequals(type, "application")) {
-            return false;
-        }
-        if (!json_ascii_iequals(subtype, "json")) {
-            if (subtype.size() <= 5 || !json_ascii_iequals(subtype.substr(subtype.size() - 5), "+json")) {
+        for (const auto &parameter: parameters) {
+            if (json_ascii_iequals(parameter.name, "charset") && !json_ascii_iequals(parameter.value, "utf-8") &&
+                !json_ascii_iequals(parameter.value, "utf8")) {
                 return false;
             }
         }
-        if (separator == core::text::string_view::npos) {
-            return true;
-        }
-        auto remaining = value.substr(separator + 1);
-        for (;;) {
-            const auto next = remaining.find(';');
-            const auto parameter = json_trim_ows(remaining.substr(0, next));
-            const auto equals = parameter.find('=');
-            if (parameter.empty() || equals == core::text::string_view::npos || equals == 0 || equals + 1 >= parameter.size()) {
-                return false;
-            }
-            const auto name = json_trim_ows(parameter.substr(0, equals));
-            auto parameter_value = json_trim_ows(parameter.substr(equals + 1));
-            if (parameter_value.size() >= 2 && parameter_value.front() == '"' && parameter_value.back() == '"') {
-                parameter_value = parameter_value.substr(1, parameter_value.size() - 2);
-            }
-            if (json_ascii_iequals(name, "charset")) {
-                if (!json_ascii_iequals(parameter_value, "utf-8") && !json_ascii_iequals(parameter_value, "utf8")) {
-                    return false;
-                }
-            }
-            if (next == core::text::string_view::npos) {
-                return true;
-            }
-            remaining = remaining.substr(next + 1);
-        }
+        return true;
     }
 }
 
@@ -195,7 +154,7 @@ namespace rainy::networking::http {
      * \lang english
      * @brief Reads a JSON document from a request body.
      *
-     * @brief Accepts application/json, application/*+json, and a UTF-8 charset parameter. Invalid
+     * @brief Accepts application/json, application subtypes ending in +json, and a UTF-8 charset parameter. Invalid
      * media types, invalid UTF-8, empty bodies, and parser errors clear the optional and set
      * error to invalid_argument. Body stream errors are propagated. The request body is consumed
      * through the existing single-use request body path and remains cached by request::body.
@@ -203,7 +162,7 @@ namespace rainy::networking::http {
      * \lang simp-chinese
      * @brief 从请求正文读取 JSON 文档。
      *
-     * @brief 接受 application/json、application/*+json 以及 UTF-8 charset 参数。媒体类型错误、
+     * @brief 接受 application/json、以 +json 结尾的 application 子类型以及 UTF-8 charset 参数。媒体类型错误、
      * 非法 UTF-8、空正文和解析错误会返回空 optional 并将 error 设为 invalid_argument；正文流错误
      * 原样传播。请求正文通过既有单次消费路径读取，并由 request::body 缓存。
      */

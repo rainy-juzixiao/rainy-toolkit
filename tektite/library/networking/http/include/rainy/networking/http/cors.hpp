@@ -187,6 +187,33 @@ namespace rainy::networking::http::implements {
         }
     }
 
+    RAINY_NODISCARD RAINY_INLINE rain_fn cors_preflight_allowed(const request &message, const cors_options &options,
+                                                                core::text::string_view method) noexcept -> bool {
+        bool accepted = false;
+        for (const auto &candidate: options.allowed_methods) {
+            if (cors_trim_ows(cors_view(candidate)) == method) {
+                accepted = true;
+                break;
+            }
+        }
+        if (!accepted) {
+            return false;
+        }
+        bool saw_method = false;
+        for (const auto &field: message.headers()) {
+            if (cors_ascii_iequals(field.name, "Access-Control-Request-Method")) {
+                if (saw_method) {
+                    return false;
+                }
+                saw_method = true;
+            } else if (cors_ascii_iequals(field.name, "Access-Control-Request-Headers") &&
+                       !cors_headers_allowed(options.allowed_headers, field.value)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     RAINY_NODISCARD RAINY_INLINE rain_fn cors_join(const core::collections::vector<core::text::string> &values,
                                                    const core::text::string_view separator) -> core::text::string {
         core::text::string result;
@@ -213,29 +240,21 @@ namespace rainy::networking::http::implements {
     }
 
     RAINY_INLINE rain_fn cors_validate(const cors_options &options) -> void {
-        if (!options.allow_credentials) {
-            return;
+        if (options.allow_credentials && cors_origin_is_wildcard(options)) {
+            throw core::exceptions::logic::logic_error("CORS credentials cannot be combined with a wildcard origin");
         }
-        for (const auto &origin: options.allowed_origins) {
-            if (cors_trim_ows(cors_view(origin)) == "*") {
-                throw core::exceptions::logic::logic_error("CORS credentials cannot be combined with a wildcard origin");
+        const auto validate = [&](const core::collections::vector<core::text::string> &values) {
+            for (const auto &value: values) {
+                const auto token = cors_trim_ows(cors_view(value));
+                if (token.empty() || token.find_first_of(", \t\r\n") != core::text::string_view::npos ||
+                    (options.allow_credentials && token == "*")) {
+                    throw core::exceptions::logic::logic_error("Invalid CORS method or header entry");
+                }
             }
-        }
-        for (const auto &method: options.allowed_methods) {
-            if (cors_trim_ows(cors_view(method)) == "*") {
-                throw core::exceptions::logic::logic_error("CORS credentials cannot be combined with wildcard methods");
-            }
-        }
-        for (const auto &header: options.allowed_headers) {
-            if (cors_trim_ows(cors_view(header)) == "*") {
-                throw core::exceptions::logic::logic_error("CORS credentials cannot be combined with wildcard headers");
-            }
-        }
-        for (const auto &header: options.exposed_headers) {
-            if (cors_trim_ows(cors_view(header)) == "*") {
-                throw core::exceptions::logic::logic_error("CORS credentials cannot be combined with wildcard exposed headers");
-            }
-        }
+        };
+        validate(options.allowed_methods);
+        validate(options.allowed_headers);
+        validate(options.exposed_headers);
     }
 }
 
@@ -262,13 +281,21 @@ namespace rainy::networking::http {
                 if (origin.empty()) {
                     return next();
                 }
+                bool seen_origin = false;
+                for (const auto &field: message.headers()) {
+                    if (implements::cors_ascii_iequals(field.name, "Origin")) {
+                        if (seen_origin) {
+                            return response{http_code::bad_request};
+                        }
+                        seen_origin = true;
+                    }
+                }
                 const bool wildcard = implements::cors_origin_is_wildcard(options);
                 const bool allowed = implements::cors_origin_allowed(options, origin);
                 const auto requested_method = implements::cors_trim_ows(message.header("Access-Control-Request-Method"));
                 const bool preflight = options.handle_preflight && message.method() == "OPTIONS" && !requested_method.empty();
                 if (preflight) {
-                    if (!allowed || !implements::cors_contains_token(options.allowed_methods, requested_method) ||
-                        !implements::cors_headers_allowed(options.allowed_headers, message.header("Access-Control-Request-Headers"))) {
+                    if (!allowed || !implements::cors_preflight_allowed(message, options, requested_method)) {
                         response denied{http_code::forbidden};
                         if (!wildcard) {
                             denied.header("Vary", "Origin");

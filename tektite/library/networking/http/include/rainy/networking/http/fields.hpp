@@ -188,4 +188,9 @@ namespace rainy::networking::http {
      */
     RAINY_TOOLKIT_API rain_fn make_multipart_source(multipart_part_sources parts, core::text::string_view boundary) -> body_source;
 }
+
+namespace rainy::networking::http::implements {
+    RAINY_TOOLKIT_API rain_fn parse_media_type(core::text::string_view value, core::text::string_view &type,
+                                               core::text::string_view &subtype, header_fields &parameters) -> bool;
+}
 #endif

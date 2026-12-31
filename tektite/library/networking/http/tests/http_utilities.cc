@@ -145,6 +145,29 @@ namespace {
         }
     }
 
+    TEST_CASE("Only the last segment can disappear after a required route parameter", "[network-ext][routing]") {
+        for (const auto protocol: {protocol_policy::http_1_1_only, protocol_policy::http_2_only}) {
+            server_options config;
+            config.protocol = protocol;
+            running_http app(config);
+            app.service.get("/teams/{id}/{tab?}", [](const request &req) {
+                auto body = concat(req.path_param("id"), ":");
+                body += req.path_param("tab");
+                return response::ok(text_view(body));
+            });
+            client agent(text_view(app.start()), make_client_options(protocol));
+            const auto missing = agent.get("/teams");
+            REQUIRE(missing);
+            CHECK(missing->status() == http_code::not_found);
+            const auto summary = agent.get("/teams/42");
+            REQUIRE(summary);
+            CHECK(summary->body() == "42:");
+            const auto detail_reply = agent.get("/teams/42/members");
+            REQUIRE(detail_reply);
+            CHECK(detail_reply->body() == "42:members");
+        }
+    }
+
     TEST_CASE("HTTP optional route segments preserve method handling, Allow and HEAD", "[network-ext][routing]") {
         for (const auto protocol: {protocol_policy::http_1_1_only, protocol_policy::http_2_only}) {
             CAPTURE(static_cast<int>(protocol));
@@ -395,6 +418,9 @@ namespace {
         wildcard_header.allow_credentials = true;
         CHECK_THROWS_AS(cors(wildcard_header), rainy::core::exceptions::logic::logic_error);
 
+        wildcard_header.allowed_headers = {"X-Test, *"};
+        CHECK_THROWS_AS(cors(wildcard_header), rainy::core::exceptions::logic::logic_error);
+
         cors_options wildcard_exposed;
         wildcard_exposed.allowed_origins = {"https://app.example"};
         wildcard_exposed.exposed_headers = {"*"};
@@ -520,6 +546,25 @@ namespace {
             CHECK(header_value(*reply, "Access-Control-Max-Age") == "600");
             CHECK(header_value(*reply, "Vary") == "Origin");
             CHECK(calls->load() == 0);
+
+            reply = agent.options("/preflight", {{"Origin", "https://app.example"}, {"Access-Control-Request-Method", "post"}});
+            REQUIRE(reply);
+            CHECK(reply->status() == http_code::forbidden);
+
+            reply = agent.options("/preflight", {{"Origin", "https://app.example"},
+                                                 {"Access-Control-Request-Method", "POST"},
+                                                 {"Access-Control-Request-Headers", "X-Test"},
+                                                 {"Access-Control-Request-Headers", "X-Other"}});
+            REQUIRE(reply);
+            CHECK(reply->status() == http_code::forbidden);
+            CHECK(calls->load() == 0);
+
+            reply = agent.options(
+                "/preflight",
+                {{"Origin", "https://app.example"}, {"Origin", "https://other.example"}, {"Access-Control-Request-Method", "POST"}});
+            REQUIRE(reply);
+            CHECK(reply->status() == http_code::bad_request);
+            CHECK(header_value(*reply, "Access-Control-Allow-Origin").empty());
 
             reply = agent.options("/preflight", {{"Origin", "https://evil.example"}, {"Access-Control-Request-Method", "POST"}});
             REQUIRE(reply);

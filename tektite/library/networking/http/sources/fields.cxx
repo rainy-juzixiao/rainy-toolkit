@@ -160,6 +160,18 @@ namespace rainy::networking::http::implements {
         return true;
     }
 
+    rain_fn parse_media_type(string_view value, string_view &type, string_view &subtype, header_fields &parameters) -> bool {
+        value = trim(value);
+        const auto media = trim(value.substr(0, value.find(';')));
+        const auto slash = media.find('/');
+        if (slash == npos || value.back() == ';') {
+            return false;
+        }
+        type = media.substr(0, slash);
+        subtype = media.substr(slash + 1);
+        return token(type) && token(subtype) && attributes(value, media, parameters);
+    }
+
     static rain_fn quote(string_view text) -> string {
         require_field(clean(text));
         string out{"\""};
