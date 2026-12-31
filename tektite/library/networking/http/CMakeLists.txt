@@ -15,6 +15,9 @@ endif ()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(HTTP3_DEPS REQUIRED IMPORTED_TARGET libngtcp2>=1.24 libngtcp2_crypto_ossl>=1.24 libnghttp3>=1.12)
 pkg_check_modules(HTTP3_PKG_OPENSSL REQUIRED openssl>=3.5)
+# Keep the selected QUIC headers ahead of system installations such as /usr/local/include.
+set_property(TARGET rainy-toolkit-networking-http PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
+target_include_directories(rainy-toolkit-networking-http BEFORE PRIVATE ${HTTP3_DEPS_INCLUDE_DIRS})
 if (NOT OPENSSL_VERSION VERSION_EQUAL HTTP3_PKG_OPENSSL_VERSION)
     message(FATAL_ERROR "HTTP/3 requires ngtcp2 and CMake to use the same OpenSSL version.")
 endif ()
@@ -57,10 +60,6 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_READELF AND
     endforeach ()
 endif ()
 if (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
-    include(CheckCXXSourceRuns)
-    include(CMakePushCheckState)
-    cmake_push_check_state(RESET)
-    set(CMAKE_REQUIRED_LIBRARIES PkgConfig::HTTP3_DEPS OpenSSL::SSL OpenSSL::Crypto)
     if (WIN32 AND IS_ABSOLUTE "${pkgcfg_lib_HTTP3_DEPS_ngtcp2_crypto_ossl}")
         # Run the probe with the DLLs beside the selected release or debug import libraries.
         get_filename_component(HTTP3_LIBRARY_DIR "${pkgcfg_lib_HTTP3_DEPS_ngtcp2_crypto_ossl}" DIRECTORY)
@@ -70,12 +69,16 @@ if (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
             set(ENV{PATH} "${HTTP3_RUNTIME_PREFIX}/bin;$ENV{PATH}")
         endif ()
     endif ()
-    unset(HTTP3_OPENSSL_SESSION_WORKS CACHE)
-    check_cxx_source_runs([=[
+    set(HTTP3_PROBE "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/http3_probe.cxx")
+    file(CONFIGURE OUTPUT "${HTTP3_PROBE}" CONTENT [=[
         #include <openssl/ssl.h>
+        #include <nghttp3/nghttp3.h>
         #include <ngtcp2/ngtcp2_crypto_ossl.h>
 
         int main() {
+            if (ngtcp2_version(0)->version_num != NGTCP2_VERSION_NUM ||
+                nghttp3_version(0)->version_num != NGHTTP3_VERSION_NUM)
+                return 2;
             if (ngtcp2_crypto_ossl_init() != 0)
                 return 1;
             SSL_CTX *context = SSL_CTX_new(TLS_method());
@@ -101,13 +104,23 @@ if (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
             SSL_CTX_free(context);
             return 0;
         }
-    ]=] HTTP3_OPENSSL_SESSION_WORKS)
+    ]=])
+    # Use the same include precedence for the probe and the HTTP target.
+    try_run(HTTP3_PROBE_RESULT HTTP3_PROBE_COMPILED
+            "${CMAKE_CURRENT_BINARY_DIR}" "${HTTP3_PROBE}"
+            CMAKE_FLAGS "-DCMAKE_NO_SYSTEM_FROM_IMPORTED:BOOL=ON"
+                        "-DINCLUDE_DIRECTORIES:STRING=${HTTP3_DEPS_INCLUDE_DIRS}"
+            LINK_LIBRARIES PkgConfig::HTTP3_DEPS OpenSSL::SSL OpenSSL::Crypto)
     if (DEFINED HTTP3_ORIGINAL_PATH)
         set(ENV{PATH} "${HTTP3_ORIGINAL_PATH}")
         unset(HTTP3_ORIGINAL_PATH)
     endif ()
-    cmake_pop_check_state()
-    if (NOT HTTP3_OPENSSL_SESSION_WORKS)
+    if (NOT HTTP3_PROBE_COMPILED)
+        message(FATAL_ERROR "HTTP/3: could not compile and link the ngtcp2, nghttp3 and OpenSSL probe.")
+    elseif (HTTP3_PROBE_RESULT STREQUAL "2")
+        message(FATAL_ERROR "HTTP/3: ngtcp2 or nghttp3 headers and runtime libraries differ in version. "
+                            "Check the include and library search paths for conflicting installations.")
+    elseif (NOT HTTP3_PROBE_RESULT STREQUAL "0")
         message(FATAL_ERROR
                 "HTTP/3: the ngtcp2 OpenSSL adapter could not configure QUIC TLS sessions. "
                 "Select the OpenSSL installation used by ngtcp2 and make its runtime libraries available.")
