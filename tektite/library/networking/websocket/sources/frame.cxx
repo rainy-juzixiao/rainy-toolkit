@@ -81,15 +81,18 @@ namespace rainy::networking::websocket::implements {
 
     namespace {
 
-        rain_fn parse_header(const char *header, bool expect_mask, bool fragmented, opcode &code, bool &final) -> std::error_code {
+        rain_fn parse_header(const char *header, bool expect_mask, bool fragmented, bool allow_rsv1, opcode &code, bool &final,
+                             bool &compressed) -> std::error_code {
             const auto first = static_cast<unsigned char>(header[0]);
             const auto second = static_cast<unsigned char>(header[1]);
             code = static_cast<opcode>(first & 0xf);
             final = (first & 0x80) != 0;
+            const bool rsv1 = (first & 0x40) != 0;
+            compressed = rsv1;
             const bool masked = (second & 0x80) != 0;
             const auto marker = second & 0x7f;
-            if ((first & 0x70) != 0 || masked != expect_mask || !known_opcode(code) ||
-                (control(code) ? (!final || marker > 125) : ((code == opcode::continuation) != fragmented))) {
+            if ((first & 0x30) != 0 || (rsv1 && (!allow_rsv1 || fragmented || control(code))) || masked != expect_mask ||
+                !known_opcode(code) || (control(code) ? (!final || marker > 125) : ((code == opcode::continuation) != fragmented))) {
                 return std::make_error_code(std::errc::protocol_error);
             }
 
@@ -123,13 +126,14 @@ namespace rainy::networking::websocket::implements {
         }
     }
 
-    rain_fn client_frame_ready(core::text::string_view pending, bool fragmented, std::size_t remaining) -> bool {
+    rain_fn client_frame_ready(core::text::string_view pending, bool fragmented, std::size_t remaining, bool allow_rsv1) -> bool {
         if (pending.size() < 2) {
             return false;
         }
         opcode code;
         bool final;
-        if (parse_header(pending.data(), false, fragmented, code, final)) {
+        bool compressed;
+        if (parse_header(pending.data(), false, fragmented, allow_rsv1, code, final, compressed)) {
             return true;
         }
         auto width = extra_bytes(pending.data());
@@ -141,14 +145,15 @@ namespace rainy::networking::websocket::implements {
     }
 
     rain_fn read_frame(message_channel &wire, core::text::string &pending, frame &value, bool expect_mask, bool fragmented,
-                       std::size_t remaining) -> std::error_code {
+                       std::size_t remaining, bool allow_rsv1) -> std::error_code {
         char header[10];
         if (const auto error = read_exact(wire, pending, header, 2)) {
             return error;
         }
         opcode code;
         bool final;
-        if (auto ec = parse_header(header, expect_mask, fragmented, code, final)) {
+        bool compressed;
+        if (auto ec = parse_header(header, expect_mask, fragmented, allow_rsv1, code, final, compressed)) {
             return ec;
         }
         const bool masked = expect_mask;
@@ -170,6 +175,7 @@ namespace rainy::networking::websocket::implements {
         }
         value.code = code;
         value.final = final;
+        value.compressed = compressed;
         value.payload.resize(static_cast<std::size_t>(length));
         if (const auto error = read_exact(wire, pending, value.payload.data(), value.payload.size())) {
             return error;
@@ -182,10 +188,13 @@ namespace rainy::networking::websocket::implements {
         return {};
     }
 
-    std::error_code write_frame(message_channel &wire, opcode code,
-                                core::text::string_view payload, bool mask) {
+    rain_fn write_frame(message_channel &wire, opcode code, core::text::string_view payload, bool mask, bool compressed)
+        -> std::error_code {
+        if (compressed && (control(code) || code == opcode::continuation)) {
+            return std::make_error_code(std::errc::invalid_argument);
+        }
         core::text::string output;
-        output += static_cast<char>(0x80 | static_cast<unsigned>(code));
+        output += static_cast<char>(0x80 | (compressed ? 0x40u : 0u) | static_cast<unsigned>(code));
         const auto bytes = static_cast<std::uint64_t>(payload.size());
         const auto flag = mask ? 0x80u : 0u;
         if (bytes <= 125) {

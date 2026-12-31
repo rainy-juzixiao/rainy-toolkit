@@ -26,6 +26,7 @@ namespace rainy::networking::websocket::implements {
     struct frame {
         opcode code{};
         bool final{};
+        bool compressed{};
         core::text::string payload;
     };
 
@@ -35,10 +36,11 @@ namespace rainy::networking::websocket::implements {
     core::text::string close_payload(close_code code, core::text::string_view reason);
 
     // Reports a complete unmasked frame or a header that read_frame can reject immediately.
-    rain_fn client_frame_ready(core::text::string_view pending, bool fragmented, std::size_t remaining) -> bool;
-    RAINY_TOOLKIT_API std::error_code read_frame(message_channel &wire, core::text::string &pending,
-                               frame &value, bool expect_mask, bool fragmented, std::size_t remaining);
-    RAINY_TOOLKIT_API std::error_code write_frame(message_channel &wire, opcode code,
-                                core::text::string_view payload, bool mask);
+    rain_fn client_frame_ready(core::text::string_view pending, bool fragmented, std::size_t remaining, bool allow_rsv1 = false)
+        -> bool;
+    RAINY_TOOLKIT_API rain_fn read_frame(message_channel &wire, core::text::string &pending, frame &value, bool expect_mask,
+                                         bool fragmented, std::size_t remaining, bool allow_rsv1 = false) -> std::error_code;
+    RAINY_TOOLKIT_API rain_fn write_frame(message_channel &wire, opcode code, core::text::string_view payload, bool mask,
+                                          bool compressed = false) -> std::error_code;
 }
 #endif

@@ -106,6 +106,18 @@ namespace rainy::networking::websocket {
          * @brief 明确选择 HTTP/2 时必须使用 TLS，且对端必须支持。
          */
         transport_policy transport{transport_policy::automatic};
+        /**
+         * \lang english
+         * @brief Offers the RFC 7692 permessage-deflate extension when optional compression support is available.
+         *
+         * @brief The implementation negotiates client and server no-context-takeover with default window bits only.
+         *
+         * \lang simp-chinese
+         * @brief 存在可选压缩支持时，提供 RFC 7692 permessage-deflate 扩展。
+         *
+         * @brief 实现仅协商双方 no-context-takeover 且使用默认 window bits。
+         */
+        bool enable_permessage_deflate{false};
     };
 
     /**
@@ -160,6 +172,18 @@ namespace rainy::networking::websocket {
          * @brief HTTP/2 适用于 TLS 监听器。
          */
         transport_policy transport{transport_policy::automatic};
+        /**
+         * \lang english
+         * @brief Accepts the RFC 7692 permessage-deflate extension when optional compression support is available.
+         *
+         * @brief The implementation negotiates client and server no-context-takeover with default window bits only.
+         *
+         * \lang simp-chinese
+         * @brief 存在可选压缩支持时，接受 RFC 7692 permessage-deflate 扩展。
+         *
+         * @brief 实现仅协商双方 no-context-takeover 且使用默认 window bits。
+         */
+        bool enable_permessage_deflate{false};
     };
 }
 #endif

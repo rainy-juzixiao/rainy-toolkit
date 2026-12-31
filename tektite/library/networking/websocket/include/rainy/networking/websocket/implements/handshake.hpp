@@ -26,15 +26,18 @@ namespace rainy::networking::websocket::implements {
     bool valid_protocols(const subprotocols &protocols) noexcept;
     std::error_code configure_server_tls(foundation::io::net::ssl::context &context, const server_tls_options &options,
                                          transport_policy transport);
-    std::error_code connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
-                                        core::text::string &selected, std::uint16_t &status);
+    rain_fn connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
+                                core::text::string &selected, std::uint16_t &status, bool &compressed) -> std::error_code;
     std::error_code connect_h2_tls(http::http1::connection &wire, const client_options &options,
                                      core::text::string_view url, http::request_target &target, bool &fallback,
                                      foundation::io::net::implements::deadline limit);
     bool build_h2_request(const client_options &options, const http::request_target &target, http::header_fields &fields);
-    bool validate_h2_response(const http::header_fields &fields, const subprotocols &protocols, core::text::string &selected);
-    bool accept_h2_upgrade(http::http2::stream_channel &channel, const subprotocols &protocols, core::text::string &selected);
-    RAINY_TOOLKIT_API std::error_code accept_upgrade(http::http1::connection &wire, const subprotocols &protocols, http::request &request,
-                                    core::text::string &selected);
+    rain_fn validate_h2_response(const http::header_fields &fields, const subprotocols &protocols, core::text::string &selected,
+                                 bool offered_permessage_deflate, bool &compressed) -> bool;
+    rain_fn accept_h2_upgrade(http::http2::stream_channel &channel, const subprotocols &protocols, core::text::string &selected,
+                              bool enable_permessage_deflate = false, bool *compressed = nullptr) -> bool;
+    RAINY_TOOLKIT_API rain_fn accept_upgrade(http::http1::connection &wire, const subprotocols &protocols, http::request &request,
+                                             core::text::string &selected, bool enable_permessage_deflate = false,
+                                             bool *compressed = nullptr) -> std::error_code;
 }
 #endif

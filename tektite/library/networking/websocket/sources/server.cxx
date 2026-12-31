@@ -85,7 +85,12 @@ namespace rainy::networking::websocket {
                     }
                 }
                 if (!error) {
-                    error = implements::accept_upgrade(session.wire, options.subprotocols, peer.request, session.selected);
+                    bool compression = false;
+                    error = implements::accept_upgrade(session.wire, options.subprotocols, peer.request, session.selected,
+                                                       options.enable_permessage_deflate, &compression);
+                    if (!error) {
+                        session.set_permessage_deflate(compression);
+                    }
                 }
                 if (!error) {
                     session.mark_upgraded();
@@ -119,11 +124,14 @@ namespace rainy::networking::websocket {
                 http::http2::connection multiplex(false, 65536, options.max_message_size, options.idle_timeout, false, true);
                 multiplex.accept_connect([&](http::http2::stream_channel &stream) {
                     connection::state peer(options);
-                    if (!implements::accept_h2_upgrade(stream, options.subprotocols, peer.session.selected)) {
+                    bool compression = false;
+                    if (!implements::accept_h2_upgrade(stream, options.subprotocols, peer.session.selected,
+                                                       options.enable_permessage_deflate, &compression)) {
                         return;
                     }
                     implements::h2_transport channel(stream);
                     peer.request = stream.upgrade_request();
+                    peer.session.set_permessage_deflate(compression);
                     peer.session.mark_upgraded(channel);
                     peer.session.attach_stop(stopping, shutdown_limit);
                     {

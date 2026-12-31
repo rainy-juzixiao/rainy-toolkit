@@ -33,6 +33,10 @@ if (RAINY_ENABLE_TESTING)
     add_executable(rainy-toolkit-networking-websocket-unit-test ${WEBSOCKET_TESTS})
     target_link_libraries(rainy-toolkit-networking-websocket-unit-test
             PRIVATE Catch2::Catch2WithMain rainy-toolkit-networking-websocket)
+    if (RAINY_ENABLE_COMPRESSION)
+        find_package(ZLIB REQUIRED)
+        target_link_libraries(rainy-toolkit-networking-websocket-unit-test PRIVATE ZLIB::ZLIB)
+    endif ()
     set_target_properties(rainy-toolkit-networking-websocket-unit-test
             PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     catch_discover_tests(rainy-toolkit-networking-websocket-unit-test)

@@ -20,6 +20,7 @@
 #include <rainy/networking/websocket/implements/frame.hpp>
 #include <rainy/networking/websocket/implements/h1_transport.hpp>
 #include <rainy/networking/websocket/implements/handshake.hpp>
+#include <rainy/networking/websocket/implements/permessage_deflate.hpp>
 #include <rainy/networking/websocket/result.hpp>
 
 namespace rainy::networking::websocket::implements {
@@ -34,6 +35,7 @@ namespace rainy::networking::websocket::implements {
         void attach_stop(const core::concurrency::atomic<bool> &stop, const deadline &limit) noexcept;
         void mark_upgraded();
         void mark_upgraded(message_channel &channel) noexcept;
+        rain_fn set_permessage_deflate(bool enabled) noexcept -> void;
         transport_policy negotiated_transport() const noexcept;
         bool is_open() const noexcept;
         result send(message_type type, core::text::string_view payload);
@@ -51,7 +53,8 @@ namespace rainy::networking::websocket::implements {
 
     private:
         std::error_code closed_error() const noexcept;
-        std::error_code transmit(opcode code, core::text::string_view payload, deadline limit);
+        rain_fn transmit(opcode code, core::text::string_view payload, deadline limit, bool compressed = false) -> std::error_code;
+        rain_fn compressed_wire_limit() const noexcept -> std::size_t;
         std::error_code receive_locked(message *out, deadline limit, bool awaiting_close);
         std::error_code handle_control(const frame &value, deadline limit, bool awaiting_close);
         std::error_code fail(std::error_code error, deadline limit, bool awaiting_close);
@@ -67,6 +70,12 @@ namespace rainy::networking::websocket::implements {
         deadline frame_limit_{(deadline::max)()};
         message partial_;
         bool fragmented_{};
+        bool partial_compressed_{};
+        bool compression_{};
+#if RAINY_HAS_COMPRESSION
+        permessage_deflate_encoder encoder_;
+        permessage_deflate_decoder decoder_;
+#endif
         foundation::concurrency::mutex operation_mutex_;
         foundation::concurrency::mutex socket_mutex_;
         core::concurrency::atomic<bool> open_{false};

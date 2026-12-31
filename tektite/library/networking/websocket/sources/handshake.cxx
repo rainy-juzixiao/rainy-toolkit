@@ -17,6 +17,7 @@
 #include <rainy/networking/http/url.hpp>
 #include <rainy/networking/websocket/implements/base64.hpp>
 #include <rainy/networking/websocket/implements/handshake.hpp>
+#include <rainy/networking/websocket/implements/permessage_deflate.hpp>
 #include <rainy/networking/websocket/implements/sha1.hpp>
 
 namespace rainy::networking::websocket::implements {
@@ -175,7 +176,7 @@ namespace rainy::networking::websocket::implements {
             }
             return false;
         }
-        void append_options(const client_options &options, http::header_fields &fields) {
+        rain_fn append_options(const client_options &options, http::header_fields &fields) -> void {
             if (!options.origin.empty()) {
                 fields.push_back({"Origin", options.origin});
             }
@@ -195,6 +196,7 @@ namespace rainy::networking::websocket::implements {
                 }
                 fields.push_back({"Sec-WebSocket-Protocol", utility::move(joined)});
             }
+            append_permessage_deflate_offer(options, fields);
         }
 
         bool select_protocol(const http::header_fields &headers, const subprotocols &protocols,
@@ -287,9 +289,10 @@ namespace rainy::networking::websocket::implements {
 #endif
     }
 
-    std::error_code connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
-                                        core::text::string &selected, std::uint16_t &status) {
+    rain_fn connect_and_upgrade(http::http1::connection &wire, const client_options &options, core::text::string_view url,
+                                core::text::string &selected, std::uint16_t &status, bool &compressed) -> std::error_code {
         std::error_code error;
+        compressed = false;
         auto target = websocket_target(url, error);
         if (error || !valid_protocols(options.subprotocols)) {
             return error ? error : std::make_error_code(std::errc::invalid_argument);
@@ -341,8 +344,10 @@ namespace rainy::networking::websocket::implements {
             return std::make_error_code(std::errc::protocol_error);
         }
         status = static_cast<std::uint16_t>(reply.status());
+        bool accepted = false;
         if (reply.status() != http::http_code::switching_protocols || reply.version() != http::http_version::http_1_1 ||
-            !upgrade_headers(reply.headers()) || header(reply.headers(), "Sec-WebSocket-Extensions").count != 0) {
+            !upgrade_headers(reply.headers()) ||
+            !client_accepts_permessage_deflate(reply.headers(), options.enable_permessage_deflate, accepted)) {
             return std::make_error_code(std::errc::protocol_error);
         }
         const auto accept = header(reply.headers(), "Sec-WebSocket-Accept");
@@ -355,11 +360,12 @@ namespace rainy::networking::websocket::implements {
         if (protocol.count == 1) {
             selected = protocol.text;
         }
+        compressed = accepted;
         return {};
     }
 
-    std::error_code accept_upgrade(http::http1::connection &wire, const subprotocols &protocols, http::request &request,
-                                    core::text::string &selected) {
+    rain_fn accept_upgrade(http::http1::connection &wire, const subprotocols &protocols, http::request &request,
+                           core::text::string &selected, bool enable_permessage_deflate, bool *compressed) -> std::error_code {
         std::error_code error;
         const auto head = wire.input.head(wire, error, header_limit);
         if (error) {
@@ -382,10 +388,17 @@ namespace rainy::networking::websocket::implements {
         if (!select_protocol(request.headers(), protocols, selected)) {
             return reject(wire, http::http_code::bad_request);
         }
+        const bool accepted = server_accepts_permessage_deflate(request.headers(), enable_permessage_deflate);
+        if (compressed) {
+            *compressed = accepted;
+        }
         http::response reply{http::http_code::switching_protocols};
         reply.header("Upgrade", "websocket").header("Connection", "Upgrade").header("Sec-WebSocket-Accept", accept_key(key.text));
         if (!selected.empty()) {
             reply.header("Sec-WebSocket-Protocol", selected);
+        }
+        if (accepted) {
+            reply.header("Sec-WebSocket-Extensions", permessage_deflate_response());
         }
         return write_response(wire, reply);
     }
@@ -419,20 +432,25 @@ namespace rainy::networking::websocket::implements {
         return http::http2::encode_connect_fields(target, "websocket", headers, fields);
     }
 
-    bool validate_h2_response(const http::header_fields &fields, const subprotocols &protocols, core::text::string &selected) {
+    rain_fn validate_h2_response(const http::header_fields &fields, const subprotocols &protocols, core::text::string &selected,
+                                 bool offered_permessage_deflate, bool &compressed) -> bool {
         const auto protocol = header(fields, "sec-websocket-protocol");
-        if (header(fields, "sec-websocket-extensions").count != 0 || header(fields, "sec-websocket-accept").count != 0 ||
-            header(fields, "sec-websocket-key").count != 0 || header(fields, "upgrade").count != 0 ||
-            protocol.count > 1 || (protocol.count == 1 && !offered(protocols, protocol.text))) {
+        bool accepted = false;
+        if (!client_accepts_permessage_deflate(fields, offered_permessage_deflate, accepted) ||
+            header(fields, "sec-websocket-accept").count != 0 || header(fields, "sec-websocket-key").count != 0 ||
+            header(fields, "upgrade").count != 0 || protocol.count > 1 ||
+            (protocol.count == 1 && !offered(protocols, protocol.text))) {
             return false;
         }
         if (protocol.count == 1) {
             selected = protocol.text;
         }
+        compressed = accepted;
         return true;
     }
 
-    bool accept_h2_upgrade(http::http2::stream_channel &channel, const subprotocols &protocols, core::text::string &selected) {
+    rain_fn accept_h2_upgrade(http::http2::stream_channel &channel, const subprotocols &protocols, core::text::string &selected,
+                              bool enable_permessage_deflate, bool *compressed) -> bool {
         const auto &fields = channel.headers();
         const auto version = header(fields, "sec-websocket-version");
         if (version.count != 1 || version.text != "13" || header(fields, "sec-websocket-key").count != 0 ||
@@ -440,9 +458,16 @@ namespace rainy::networking::websocket::implements {
             channel.reject(http::http_code::bad_request);
             return false;
         }
+        const bool accepted = server_accepts_permessage_deflate(fields, enable_permessage_deflate);
+        if (compressed) {
+            *compressed = accepted;
+        }
         http::header_fields reply;
         if (!selected.empty()) {
             reply.push_back({"sec-websocket-protocol", selected});
+        }
+        if (accepted) {
+            reply.push_back({"sec-websocket-extensions", permessage_deflate_response()});
         }
         return channel.accept(utility::move(reply));
     }

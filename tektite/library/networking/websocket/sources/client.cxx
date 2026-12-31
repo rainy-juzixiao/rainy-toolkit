@@ -97,13 +97,15 @@ namespace rainy::networking::websocket {
                     }
                     h2->stream = h2->connection.open_connect("websocket", utility::move(fields), limit,
                                                              state_->handshake_status, error);
-                    if (!error && !implements::validate_h2_response(h2->stream->headers(), options.subprotocols,
-                                                                     connection->selected)) {
+                    bool compression = false;
+                    if (!error && !implements::validate_h2_response(h2->stream->headers(), options.subprotocols, connection->selected,
+                                                                    options.enable_permessage_deflate, compression)) {
                         error = std::make_error_code(std::errc::protocol_error);
                         h2->stream->reset(error);
                     }
                     if (!error) {
                         h2->channel = core::memory::make_nebula<implements::h2_transport>(*h2->stream);
+                        connection->set_permessage_deflate(compression);
                         connection->mark_upgraded(*h2->channel);
                         state_->connection = utility::move(connection);
                         state_->h2 = utility::move(h2);
@@ -118,11 +120,13 @@ namespace rainy::networking::websocket {
                 connection->wire.close();
             }
         }
+        bool compression = false;
         if (const auto error = implements::connect_and_upgrade(connection->wire, options, url, connection->selected,
-                                                                state_->handshake_status)) {
+                                                               state_->handshake_status, compression)) {
             connection->discard();
             return implements::operation_result(fallback_error ? fallback_error : error);
         }
+        connection->set_permessage_deflate(compression);
         connection->mark_upgraded();
         state_->connection = utility::move(connection);
         return implements::operation_result();
