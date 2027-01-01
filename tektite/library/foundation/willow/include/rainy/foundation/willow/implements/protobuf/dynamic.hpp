@@ -114,30 +114,35 @@ namespace rainy::foundation::willow::protobuf {
             v.storage_.i64 = value;
             return v;
         }
+
         static dynamic_value of_uint64(std::uint64_t value) noexcept {
             dynamic_value v;
             v.kind_ = dynamic_kind::uint64;
             v.storage_.u64 = value;
             return v;
         }
+
         static dynamic_value of_double(double value) noexcept {
             dynamic_value v;
             v.kind_ = dynamic_kind::doubling;
             v.storage_.d = value;
             return v;
         }
+
         static dynamic_value of_boolean(bool value) noexcept {
             dynamic_value v;
             v.kind_ = dynamic_kind::boolean;
             v.storage_.b = value;
             return v;
         }
+
         static dynamic_value of_string(core::text::string_view value) noexcept {
             dynamic_value v;
             v.kind_ = dynamic_kind::string;
             v.storage_.sv = value;
             return v;
         }
+
         static dynamic_value of_bytes(const std::uint8_t *data, std::size_t size) noexcept {
             dynamic_value v;
             v.kind_ = dynamic_kind::bytes;
@@ -145,12 +150,14 @@ namespace rainy::foundation::willow::protobuf {
             v.storage_.bytes.size = size;
             return v;
         }
+
         static dynamic_value of_message(const void *ptr) noexcept {
             dynamic_value v;
             v.kind_ = dynamic_kind::message;
             v.storage_.ptr = ptr;
             return v;
         }
+
         static dynamic_value of_repeated(const void *ptr) noexcept {
             dynamic_value v;
             v.kind_ = dynamic_kind::repeated;
@@ -161,6 +168,7 @@ namespace rainy::foundation::willow::protobuf {
         dynamic_kind kind() const noexcept {
             return kind_;
         }
+
         bool is_null() const noexcept {
             return kind_ == dynamic_kind::null;
         }
@@ -169,18 +177,22 @@ namespace rainy::foundation::willow::protobuf {
             enforce_kind(dynamic_kind::int64);
             return storage_.i64;
         }
+
         std::uint64_t as_uint64() const {
             enforce_kind(dynamic_kind::uint64);
             return storage_.u64;
         }
+
         double as_double() const {
             enforce_kind(dynamic_kind::doubling);
             return storage_.d;
         }
+
         bool as_boolean() const {
             enforce_kind(dynamic_kind::boolean);
             return storage_.b;
         }
+
         core::text::string_view as_string() const {
             if (kind_ == dynamic_kind::bytes) {
                 return {reinterpret_cast<const char *>(storage_.bytes.data), storage_.bytes.size};
@@ -188,14 +200,17 @@ namespace rainy::foundation::willow::protobuf {
             enforce_kind(dynamic_kind::string);
             return storage_.sv;
         }
+
         dynamic_bytes as_bytes() const {
             enforce_kind(dynamic_kind::bytes);
             return storage_.bytes;
         }
+
         const void *as_message() const {
             enforce_kind(dynamic_kind::message);
             return storage_.ptr;
         }
+
         const void *as_repeated() const {
             enforce_kind(dynamic_kind::repeated);
             return storage_.ptr;

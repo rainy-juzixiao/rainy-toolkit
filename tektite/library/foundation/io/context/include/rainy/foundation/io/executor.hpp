@@ -112,8 +112,8 @@ namespace rainy::foundation::io {
             get_impl()->on_work_finished();
         }
 
-        template <typename Function, typename Allocator>
-        void dispatch(Function &&f, const Allocator &a) const {
+        template <typename Fx, typename Allocator>
+        void dispatch(Fx &&f, const Allocator &a) const {
             if (impl_base *i = get_impl(); i->fast_dispatch_) {
                 system_executor().dispatch(utility::move(f), a);
             } else {
@@ -121,13 +121,13 @@ namespace rainy::foundation::io {
             }
         }
 
-        template <typename Function, typename Allocator>
-        void post(Function &&f, const Allocator &a) const {
+        template <typename Fx, typename Allocator>
+        void post(Fx &&f, const Allocator &a) const {
             get_impl()->post(function(utility::move(f), a));
         }
 
-        template <typename Function, typename Allocator>
-        void defer(Function &&f, const Allocator &a) const {
+        template <typename Fx, typename Allocator>
+        void defer(Fx &&f, const Allocator &a) const {
             get_impl()->defer(function(utility::move(f), a));
         }
 
@@ -172,11 +172,11 @@ namespace rainy::foundation::io {
     private:
         class function {
         public:
-            template <typename F, typename Alloc>
-            explicit function(F f, const Alloc &a) {
-                typedef implements::executor_function<F, Alloc> func_type;
+            template <typename Fx, typename Alloc>
+            explicit function(Fx f, const Alloc &a) {
+                typedef implements::executor_function<Fx, Alloc> func_type;
                 typename func_type::ptr p = {utility::addressof(a), func_type::ptr::allocate(a), 0};
-                func_ = new (p.v) func_type(utility::forward<F>(f), a);
+                func_ = new (p.v) func_type(utility::forward<Fx>(f), a);
                 p.v = 0;
             }
 

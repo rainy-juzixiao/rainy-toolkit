@@ -341,6 +341,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
 
         constexpr pattern_pair(Pattern const &pattern, Func const &func) : pattern_{pattern}, handler_{func} {
         }
+
         template <typename Value, typename context_t>
         constexpr bool match_value(Value &&value, context_t &context) const {
             return match_pattern(utility::forward<Value>(value), pattern_, /*depth*/ 0, context);
@@ -432,6 +433,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
                                                     context_t & /*context*/) -> auto {
             return pattern == utility::forward<Value>(value);
         }
+
         static constexpr void process_id_impl(Pattern const &, int32_t /*depth*/, id_process) {
         }
     };
@@ -449,6 +451,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
         static constexpr bool match_pattern_impl(Value &&, Pattern const &, int32_t, context_t &) {
             return true;
         }
+
         static constexpr void process_id_impl(Pattern const &, int32_t /*depth*/, id_process) {
         }
     };
@@ -489,6 +492,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
                    match_pattern(utility::forward<Value>(value), tuple_get<pattern_size - 1>(or_pattern.patterns()), depth + 1,
                                  context);
         }
+
         static constexpr void process_id_impl(or_t<Patterns...> const &or_pattern, int32_t depth, id_process id_process_arg) {
             return apply_(
                 [depth, id_process_arg](Patterns const &...patterns) { return (process_id(patterns, depth, id_process_arg), ...); },
@@ -519,6 +523,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
             -> auto {
             return meet_pattern(utility::forward<Value>(value));
         }
+
         static constexpr void process_id_impl(meet_t<Pred> const &, int32_t /*depth*/, id_process) {
         }
     };
@@ -607,6 +612,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
                 return match_pattern(utility::forward<app_result<Value>>(result), app_pattern.pattern(), depth + 1, context);
             }
         }
+
         static constexpr void process_id_impl(app_t<Unary, Pattern> const &app_pattern, int32_t depth, id_process id_process_arg) {
             return process_id(app_pattern.pattern(), depth, id_process_arg);
         }
@@ -678,6 +684,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
     public:
         explicit not_t(Pattern const &pattern) : pattern_{pattern} {
         }
+
         auto const &pattern() const {
             return pattern_;
         }
@@ -780,6 +787,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
                 depth_ = depth;
             }
         }
+
         constexpr void confirm(const int32_t depth) {
             if (depth_ > depth || depth_ == 0) {
                 assert(depth == depth_ - 1 || depth == depth_ || depth_ == 0);
@@ -874,6 +882,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
                                             type_traits::helper::false_type /* store_pointer */) -> auto {
             v = value_variant<Tyype>{utility::forward<Value>(value)};
         }
+
         template <typename Value>
         static constexpr rain_fn bind_value(value_variant<Tyype> &v, Value &&value, type_traits::helper::true_type /* store_pointer */)
             -> auto {
@@ -956,6 +965,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
             -> auto {
             return id_pattern.match_value(utility::forward<Value>(value));
         }
+
         static constexpr void process_id_impl(id<Tyype> const &id_pattern, int32_t depth, id_process id_process_arg) {
             switch (id_process_arg) {
                 case id_process::cancel:
@@ -1408,6 +1418,7 @@ namespace rainy::core::mechanism::pattern_matching::implements {
                                                     context_t &context) -> auto {
             return match_pattern(utility::forward<Value>(value), post_check.pattern(), depth + 1, context) && post_check.check();
         }
+
         static constexpr void process_id_impl(post_check<Pattern, Pred> const &post_check, int32_t depth, id_process id_process_arg) {
             process_id(post_check.pattern(), depth, id_process_arg);
         }

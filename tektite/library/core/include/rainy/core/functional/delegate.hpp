@@ -194,15 +194,13 @@ namespace rainy::functional::implements {
     template <typename Fx, typename Rx, typename TypeList>
     class delegate_impl {};
 
-    template <typename Rx, typename Callable, typename Class, typename... Args>
+    template <typename Rx, typename Fx, typename Class, typename... Args>
     struct is_invocable_object
-        : type_traits::logical_traits::disjunction<
-              type_traits::properties::is_invocable_r<Rx, Callable, Class &, Args...>,
-              type_traits::properties::is_invocable_r<Rx, Callable, Class, Args...>> {};
+        : type_traits::logical_traits::disjunction<type_traits::properties::is_invocable_r<Rx, Fx, Class &, Args...>,
+                                                   type_traits::properties::is_invocable_r<Rx, Fx, Class, Args...>> {};
 
-    template <typename Rx, typename Callable, typename... Args>
-    struct is_invocable_object<Rx, Callable, void, Args...>
-        : type_traits::properties::is_invocable_r<Rx, Callable, Args...> {};
+    template <typename Rx, typename Fx, typename... Args>
+    struct is_invocable_object<Rx, Fx, void, Args...> : type_traits::properties::is_invocable_r<Rx, Fx, Args...> {};
 
     template <typename Fx, typename Rx, typename... Args>
     class delegate_impl<Fx, Rx, type_traits::other_trans::type_list<Args...>> {
@@ -656,15 +654,13 @@ namespace rainy::functional::implements {
     template <typename Fx, typename Rx, typename TypeList>
     class delegate_impl {};
 
-    template <typename Rx, typename Callable, typename Class, typename... Args>
+    template <typename Rx, typename Fx, typename Class, typename... Args>
     struct is_invocable_object
-        : type_traits::logical_traits::disjunction<
-              type_traits::properties::is_invocable_r<Rx, Callable, Class &, Args...>,
-              type_traits::properties::is_invocable_r<Rx, Callable, Class, Args...>> {};
+        : type_traits::logical_traits::disjunction<type_traits::properties::is_invocable_r<Rx, Fx, Class &, Args...>,
+                                                   type_traits::properties::is_invocable_r<Rx, Fx, Class, Args...>> {};
 
-    template <typename Rx, typename Callable, typename... Args>
-    struct is_invocable_object<Rx, Callable, void, Args...>
-        : type_traits::properties::is_invocable_r<Rx, Callable, Args...> {};
+    template <typename Rx, typename Fx, typename... Args>
+    struct is_invocable_object<Rx, Fx, void, Args...> : type_traits::properties::is_invocable_r<Rx, Fx, Args...> {};
 
 
     template <typename Fx, typename Rx, typename... Args>

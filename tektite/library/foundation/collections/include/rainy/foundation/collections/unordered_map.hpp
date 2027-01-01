@@ -144,6 +144,7 @@ namespace rainy::foundation::collections::implements {
         reference operator*() const {
             return **current_;
         }
+
         pointer operator->() const {
             return &(**current_);
         }

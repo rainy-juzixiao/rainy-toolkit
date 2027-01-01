@@ -99,17 +99,6 @@ namespace rainy::core::implements {
 namespace rainy::core {
     template <typename V>
     class simd_iterator {
-        V *data_ = nullptr;
-        simd_size_type offset_ = 0;
-
-        RAINY_CONSTEXPR26 simd_iterator(V &val, simd_size_type off) noexcept : data_(&val), offset_(off) {
-        }
-
-        template <typename>
-        friend class simd_iterator;
-        template <typename, typename>
-        friend class basic_vec;
-
     public:
         using value_type = typename V::value_type;
         using iterator_category = std::random_access_iterator_tag;
@@ -206,6 +195,18 @@ namespace rainy::core {
         friend RAINY_CONSTEXPR26 difference_type operator-(const simd_iterator &left, const simd_iterator &right) noexcept {
             return left.offset_ - right.offset_;
         }
+
+    private:
+        V *data_ = nullptr;
+        simd_size_type offset_ = 0;
+
+        RAINY_CONSTEXPR26 simd_iterator(V &val, simd_size_type off) noexcept : data_(&val), offset_(off) {
+        }
+
+        template <typename>
+        friend class simd_iterator;
+        template <typename, typename>
+        friend class basic_vec;
     };
 
     template <typename Ty, typename Abi>
@@ -481,12 +482,12 @@ namespace rainy::core {
 }
 
 namespace rainy::core::implements {
-    template <typename Op, typename Ty, typename>
+    template <typename Fx, typename Ty, typename>
     struct is_reduction_op : type_traits::helper::false_type {};
 
-    template <typename Op, typename Ty>
-    struct is_reduction_op<Op, Ty,
-                           type_traits::implements::void_t<decltype(utility::declval<Op>()(
+    template <typename Fx, typename Ty>
+    struct is_reduction_op<Fx, Ty,
+                           type_traits::implements::void_t<decltype(utility::declval<Fx>()(
                                utility::declval<basic_vec<Ty, scalar_abi>>(), utility::declval<basic_vec<Ty, scalar_abi>>()))>>
         : type_traits::helper::true_type {};
 

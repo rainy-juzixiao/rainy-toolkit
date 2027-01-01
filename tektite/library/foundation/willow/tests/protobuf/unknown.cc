@@ -63,7 +63,7 @@ struct u_plain {
     static constexpr rainy::core::container::tuple<member_field<"age", proto::int32, 2, &u_plain::age>>
         protobuf_fields{};
 };
-} // namespace
+}
 
 TEST_CASE("protobuf unknown - empty by default", "[willow][protobuf][unknown]") {
     u_person p{};

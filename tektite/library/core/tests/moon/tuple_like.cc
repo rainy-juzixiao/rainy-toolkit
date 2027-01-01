@@ -68,31 +68,36 @@ struct RegisteredStruct {
 RAINY_REFLECT_TUPLE_LIKE(RegisteredStruct, x, y, z)
 
 class PrivateClass {
-    int secret1;
-    double secret2;
-    std::string secret3;
-
 public:
     PrivateClass() : secret1(0), secret2(0.0), secret3("") {
     }
+
     PrivateClass(int s1, double s2, std::string s3) : secret1(s1), secret2(s2), secret3(s3) {
     }
+
     int getSecret1() const {
         return secret1;
     }
+
     double getSecret2() const {
         return secret2;
     }
+
     std::string getSecret3() const {
         return secret3;
     }
+
+private:
+    int secret1;
+    double secret2;
+    std::string secret3;
 };
 
 RAINY_PRIVATE_REFLECT_TUPLE_LIKE(PrivateClass, secret1, secret2, secret3)
 
-template <typename T>
+template <typename Ty>
 struct TemplateStruct {
-    T value;
+    Ty value;
     int count;
 };
 

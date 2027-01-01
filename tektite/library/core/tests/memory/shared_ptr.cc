@@ -22,6 +22,7 @@ namespace fm = rainy::core::memory;
 namespace {
     struct lifetime_probe {
         explicit lifetime_probe(int &destroyed) : destroyed(&destroyed) {}
+
         ~lifetime_probe() { ++*destroyed; }
 
         int *destroyed;

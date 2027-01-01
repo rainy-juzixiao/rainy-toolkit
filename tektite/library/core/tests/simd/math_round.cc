@@ -15,7 +15,7 @@
  */
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include "math_test_util.hpp"
+#include <simd/math_test_util.hpp>
 
 namespace rc = rainy::core;
 using namespace rainy::simd_tests;

@@ -197,6 +197,7 @@ namespace rainy::foundation::io::filesystem::implements {
         reference operator*() const noexcept {
             return element_;
         }
+
         pointer operator->() const noexcept {
             return &element_;
         }

@@ -41,9 +41,7 @@ namespace rainy::foundation::collections::implements {
      */
     template <typename NodePtr, typename PublicValue, bool IsMap>
     class dense_table_iterator {
-        template <typename, typename, bool>
-        friend class dense_table_iterator;
-
+    private:
         using bare_node = typename std::remove_pointer<NodePtr>::type;
         static constexpr bool is_const_node = type_traits::properties::is_const_v<bare_node>;
 
@@ -103,6 +101,9 @@ namespace rainy::foundation::collections::implements {
         }
 
     private:
+        template <typename, typename, bool>
+        friend class dense_table_iterator;
+
         RAINY_CONSTEXPR20 void skip_dead() noexcept {
             while (node_ != end_ && !node_->alive) {
                 ++node_;

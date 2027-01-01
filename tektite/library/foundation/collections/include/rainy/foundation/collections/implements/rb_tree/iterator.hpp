@@ -41,9 +41,7 @@ namespace rainy::foundation::collections::implements {
      */
     template <typename Stored, typename PublicValue, bool IsConst>
     class rb_tree_iterator {
-        template <typename, typename, bool>
-        friend class rb_tree_iterator;
-
+    private:
         using node_type = rb_node<Stored>;
         using base_pointer = type_traits::other_trans::conditional_t<IsConst, const rb_node_base *, rb_node_base *>;
 
@@ -116,6 +114,9 @@ namespace rainy::foundation::collections::implements {
         }
 
     private:
+        template <typename, typename, bool>
+        friend class rb_tree_iterator;
+
         RAINY_NODISCARD Stored &node_value() const noexcept {
             return static_cast<node_type *>(const_cast<rb_node_base *>(node_))->value;
         }

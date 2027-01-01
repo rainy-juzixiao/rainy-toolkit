@@ -1103,6 +1103,7 @@ namespace rainy::foundation::io::net {
             std::error_code ec;
             return release(ec);
         }
+
         native_handle_type release(std::error_code &ec) {
             ec.clear();
             return impl_->release();
@@ -1119,6 +1120,7 @@ namespace rainy::foundation::io::net {
                 throw std::system_error(ec, "acceptor::close");
             }
         }
+
         void close(std::error_code &ec) {
             ec = impl_->close();
         }
@@ -1147,6 +1149,7 @@ namespace rainy::foundation::io::net {
                 throw std::system_error(ec, "set_option");
             }
         }
+
         template <typename SettableSocketOption>
         void set_option(const SettableSocketOption &opt, std::error_code &ec) {
             ec = impl_->set_option(opt.to_raw());
@@ -1160,6 +1163,7 @@ namespace rainy::foundation::io::net {
                 throw std::system_error(ec, "get_option");
             }
         }
+
         template <typename GettableSocketOption>
         void get_option(GettableSocketOption &opt, std::error_code &ec) const {
             auto raw = opt.to_raw_mutable();
@@ -1173,6 +1177,7 @@ namespace rainy::foundation::io::net {
                 throw std::system_error(ec, "non_blocking");
             }
         }
+
         void non_blocking(const bool m, std::error_code &ec) {
             ec = impl_->set_non_blocking(m);
         }
@@ -1188,6 +1193,7 @@ namespace rainy::foundation::io::net {
                 throw std::system_error(ec, "native_non_blocking");
             }
         }
+
         void native_non_blocking(const bool m, std::error_code &ec) {
             ec = impl_->set_native_non_blocking(m);
         }
@@ -1203,6 +1209,7 @@ namespace rainy::foundation::io::net {
                 throw std::system_error(ec, "acceptor::bind");
             }
         }
+
         void bind(const endpoint_type &ep, std::error_code &ec) {
             ec = impl_->bind(ep.to_raw());
         }

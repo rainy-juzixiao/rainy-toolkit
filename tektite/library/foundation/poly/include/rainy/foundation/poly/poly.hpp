@@ -23,19 +23,20 @@
 #define RAINY_DEF_MEM_DISPATCH(Name, member)                                                                                          \
     struct Name {                                                                                                                     \
         template <typename Ty>                                                                                                        \
-        static constexpr auto get() noexcept {                                                                                        \
+        static constexpr rain_fn get() noexcept -> decltype(&Ty::member) {                                                            \
             return &Ty::member;                                                                                                       \
         }                                                                                                                             \
                                                                                                                                       \
         template <std::size_t I, typename, typename Base>                                                                             \
         struct mixin : Base {                                                                                                         \
             template <typename... Args>                                                                                               \
-            decltype(auto) member(Args &&...args) {                                                                                   \
-                return rainy::core::poly_call<I>(*this, ::rainy::utility::forward<Args>(args)...);                                                 \
+            rain_fn member(Args &&...args) -> decltype(auto) {                                                                        \
+                return rainy::core::poly_call<I>(*this, ::rainy::utility::forward<Args>(args)...);                                    \
             }                                                                                                                         \
+                                                                                                                                      \
             template <typename... Args>                                                                                               \
-            decltype(auto) member(Args &&...args) const {                                                                             \
-                return rainy::core::poly_call<I>(*this, ::rainy::utility::forward<Args>(args)...);                                                 \
+            rain_fn member(Args &&...args) const -> decltype(auto) {                                                                  \
+                return rainy::core::poly_call<I>(*this, ::rainy::utility::forward<Args>(args)...);                                    \
             }                                                                                                                         \
         };                                                                                                                            \
     };
@@ -187,19 +188,21 @@ namespace rainy::foundation::poly::implements {
     template <typename Ty, bool InSoo>
     inline constexpr lifecycle_ops lifecycle_for = make_lifecycle_ops<Ty, InSoo>();
 
-    template <typename F, typename = void>
+    template <typename Ty, typename = void>
     struct support_clone_trait : type_traits::helper::false_type {};
-    template <typename F>
-    struct support_clone_trait<F, type_traits::other_trans::void_t<decltype(F::support_clone)>> : type_traits::helper::bool_constant<F::support_clone> {};
+
+    template <typename Ty>
+    struct support_clone_trait<Ty, type_traits::other_trans::void_t<decltype(Ty::support_clone)>>
+        : type_traits::helper::bool_constant<Ty::support_clone> {};
 }
 
 namespace rainy::foundation::poly {
     using facade_builder = implements::builder_state<implements::convention_list<>, false>;
 
-    template <typename F>
-    class viewbox : public core::basic_poly<F> {
+    template <typename Ty>
+    class viewbox : public core::basic_poly<Ty> {
     public:
-        using base = core::basic_poly<F>;
+        using base = core::basic_poly<Ty>;
 
         using base::base;
         using base::operator=;
@@ -209,8 +212,8 @@ namespace rainy::foundation::poly {
         using base::reset;
         using base::target_as_void_ptr;
 
-        template <typename Ty>
-        viewbox &operator=(Ty *ptr) noexcept {
+        template <typename Target>
+        rain_fn operator=(Target *ptr) noexcept -> viewbox & {
             base::reset(ptr);
             return *this;
         }
@@ -220,58 +223,60 @@ namespace rainy::foundation::poly {
         }
     };
 
-    template <typename F, std::size_t SooSize = 64>
+    template <typename Ty, std::size_t SooSize = 64>
     class box {
     public:
-        using poly_t = viewbox<F>;
-        static constexpr bool cloneable = implements::support_clone_trait<F>::value;
+        using poly_t = viewbox<Ty>;
+        static constexpr bool cloneable = implements::support_clone_trait<Ty>::value;
 
         box() noexcept = default;
 
-        template <typename Ty, typename D = type_traits::other_trans::decay_t<Ty>, typename = type_traits::other_trans::enable_if_t<!type_traits::type_relations::is_same_v<D, box>>>
-        explicit box(Ty &&val) {
-            emplace<D>(utility::forward<Ty>(val));
+        template <typename Value, typename Decayed = type_traits::other_trans::decay_t<Value>,
+                  typename = type_traits::other_trans::enable_if_t<!type_traits::type_relations::is_same_v<Decayed, box>>>
+        explicit box(Value &&val) {
+            emplace<Decayed>(utility::forward<Value>(val));
         }
 
-        box(box &&o) noexcept {
-            move_from(o);
+        box(box &&other) noexcept {
+            move_from(other);
         }
-        box &operator=(box &&o) noexcept {
-            if (this != &o) {
+
+        rain_fn operator=(box &&other) noexcept -> box & {
+            if (this != &other) {
                 reset();
-                move_from(o);
+                move_from(other);
             }
             return *this;
         }
 
         box(const box &) = delete;
-        box &operator=(const box &) = delete;
+        rain_fn operator=(const box &) -> box & = delete;
 
         ~box() {
             reset();
         }
 
-        template <typename Ty, typename... Args>
-        Ty &emplace(Args &&...args) {
+        template <typename Value, typename... Args>
+        rain_fn emplace(Args &&...args) -> Value & {
             reset();
-            constexpr bool soo = sizeof(Ty) <= SooSize && alignof(Ty) <= alignof(std::max_align_t);
+            constexpr bool soo = sizeof(Value) <= SooSize && alignof(Value) <= alignof(std::max_align_t);
             if constexpr (soo) {
-                Ty *p = ::new (buf()) Ty(utility::forward<Args>(args)...);
+                Value *p = ::new (buf()) Value(utility::forward<Args>(args)...);
                 poly_.reset(p);
-                ops_ = &implements::lifecycle_for<Ty, true>;
+                ops_ = &implements::lifecycle_for<Value, true>;
                 is_soo_ = true;
                 return *p;
             } else {
-                Ty *p = new Ty(utility::forward<Args>(args)...);
-                std::memcpy(buf(), &p, sizeof(Ty *));
+                Value *p = new Value(utility::forward<Args>(args)...);
+                std::memcpy(buf(), &p, sizeof(Value *));
                 poly_.reset(p);
-                ops_ = &implements::lifecycle_for<Ty, false>;
+                ops_ = &implements::lifecycle_for<Value, false>;
                 is_soo_ = false;
                 return *p;
             }
         }
 
-        void reset() noexcept {
+        rain_fn reset() noexcept -> void {
             if (!ops_) {
                 return;
             }
@@ -281,7 +286,7 @@ namespace rainy::foundation::poly {
         }
 
         template <bool C = cloneable, type_traits::other_trans::enable_if_t<C, int> = 0>
-        box clone() const {
+        rain_fn clone() const -> box {
             box result;
             if (!ops_ || !ops_->clone) {
                 return result;
@@ -299,39 +304,39 @@ namespace rainy::foundation::poly {
             return static_cast<bool>(poly_);
         }
 
-        RAINY_NODISCARD auto operator->() noexcept {
+        RAINY_NODISCARD rain_fn operator->() noexcept -> decltype(auto) {
             return poly_.operator->();
         }
 
-        RAINY_NODISCARD auto operator->() const noexcept {
+        RAINY_NODISCARD rain_fn operator->() const noexcept -> decltype(auto) {
             return poly_.operator->();
         }
 
-        RAINY_NODISCARD bool empty() const noexcept {
+        RAINY_NODISCARD rain_fn empty() const noexcept -> bool {
             return poly_.empty();
         }
 
-        const void *target_as_void_ptr() const noexcept {
+        rain_fn target_as_void_ptr() const noexcept -> const void * {
             return poly_.target_as_void_ptr();
         }
 
     private:
-        void *buf() noexcept {
+        rain_fn buf() noexcept -> void * {
             return storage_.begin();
         }
 
-        const void *buf() const noexcept {
+        rain_fn buf() const noexcept -> const void * {
             return storage_.begin();
         }
 
-        void move_from(box &o) noexcept {
-            if (!o.ops_) {
+        rain_fn move_from(box &other) noexcept -> void {
+            if (!other.ops_) {
                 return;
             }
-            ops_ = o.ops_;
-            is_soo_ = o.is_soo_;
-            o.ops_->move_to(buf(), o.buf(), o.is_soo_);
-            poly_ = utility::move(o.poly_);
+            ops_ = other.ops_;
+            is_soo_ = other.is_soo_;
+            other.ops_->move_to(buf(), other.buf(), other.is_soo_);
+            poly_ = utility::move(other.poly_);
             if (is_soo_) {
                 poly_.reset_ptr(buf());
             } else {
@@ -339,7 +344,7 @@ namespace rainy::foundation::poly {
                 std::memcpy(&ptr, buf(), sizeof(void *));
                 poly_.reset_ptr(ptr);
             }
-            o.ops_ = nullptr;
+            other.ops_ = nullptr;
         }
 
         alignas(std::max_align_t) collections::array<char, SooSize> storage_{};

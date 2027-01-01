@@ -16,7 +16,7 @@
 #ifndef RAINY_CORE_ALGORITHM_BASIC_ALGORITHM_HPP
 #define RAINY_CORE_ALGORITHM_BASIC_ALGORITHM_HPP
 #include <algorithm>
-#include <rainy/core/type_traits/implements.hpp>
+#include <rainy/core/type_traits/trait_primitives.hpp>
 #include <rainy/core/type_traits/iter_traits.hpp>
 #include <rainy/core/type_traits/properties.hpp>
 
@@ -112,7 +112,7 @@ namespace rainy::core::algorithm {
      * @brief Checks if a predicate is true for all elements in a range.
      *
      * @tparam Iter Iterator type
-     * @tparam Pred Predicate type
+     * @tparam Fx Predicate type
      * @param first Iterator to the beginning of the range
      * @param last Iterator to the end of the range
      * @param pred Predicate to apply
@@ -122,14 +122,14 @@ namespace rainy::core::algorithm {
      * @brief 检查谓词是否对范围内的所有元素都为真。
      *
      * @tparam Iter 迭代器类型
-     * @tparam Pred 谓词类型
+     * @tparam Fx 谓词类型
      * @param first 指向范围起始的迭代器
      * @param last 指向范围末尾的迭代器
      * @param pred 要应用的谓词
      * @return 如果所有元素都满足谓词则为true，否则为false
      */
-    template <typename Iter, typename Pred>
-    RAINY_NODISCARD constexpr rain_fn all_of(Iter first, Iter last, Pred pred) -> bool {
+    template <typename Iter, typename Fx>
+    RAINY_NODISCARD constexpr rain_fn all_of(Iter first, Iter last, Fx pred) -> bool {
         for (; first != last; ++first) {
             if (!pred(*first)) {
                 return false;
@@ -143,7 +143,7 @@ namespace rainy::core::algorithm {
      * @brief Checks if a predicate is true for any element in a range.
      *
      * @tparam Iter Iterator type
-     * @tparam Pred Predicate type
+     * @tparam Fx Predicate type
      * @param first Iterator to the beginning of the range
      * @param last Iterator to the end of the range
      * @param pred Predicate to apply
@@ -153,14 +153,14 @@ namespace rainy::core::algorithm {
      * @brief 检查谓词是否对范围内的任意元素为真。
      *
      * @tparam Iter 迭代器类型
-     * @tparam Pred 谓词类型
+     * @tparam Fx 谓词类型
      * @param first 指向范围起始的迭代器
      * @param last 指向范围末尾的迭代器
      * @param pred 要应用的谓词
      * @return 如果任意元素满足谓词则为true，否则为false
      */
-    template <typename Iter, typename Pred>
-    RAINY_NODISCARD constexpr rain_fn any_of(Iter first, Iter last, Pred pred) -> bool {
+    template <typename Iter, typename Fx>
+    RAINY_NODISCARD constexpr rain_fn any_of(Iter first, Iter last, Fx pred) -> bool {
         for (; first != last; ++first) {
             if (pred(*first)) {
                 return true;
@@ -174,7 +174,7 @@ namespace rainy::core::algorithm {
      * @brief Checks if a predicate is true for no elements in a range.
      *
      * @tparam Iter Iterator type
-     * @tparam Pred Predicate type
+     * @tparam Fx Predicate type
      * @param first Iterator to the beginning of the range
      * @param last Iterator to the end of the range
      * @param pred Predicate to apply
@@ -184,14 +184,14 @@ namespace rainy::core::algorithm {
      * @brief 检查谓词是否对范围内没有元素为真。
      *
      * @tparam Iter 迭代器类型
-     * @tparam Pred 谓词类型
+     * @tparam Fx 谓词类型
      * @param first 指向范围起始的迭代器
      * @param last 指向范围末尾的迭代器
      * @param pred 要应用的谓词
      * @return 如果所有元素都不满足谓词则为true，否则为false
      */
-    template <typename Iter, typename Pred>
-    RAINY_NODISCARD constexpr rain_fn none_of(Iter first, Iter last, Pred pred) -> bool {
+    template <typename Iter, typename Fx>
+    RAINY_NODISCARD constexpr rain_fn none_of(Iter first, Iter last, Fx pred) -> bool {
         for (; first != last; ++first) {
             if (pred(*first)) {
                 return false;
@@ -236,7 +236,7 @@ namespace rainy::core::algorithm {
      * @brief Finds the first element satisfying a predicate.
      *
      * @tparam Iter Iterator type
-     * @tparam Pred Predicate type
+     * @tparam Fx Predicate type
      * @param first Iterator to the beginning of the range
      * @param last Iterator to the end of the range
      * @param pred Predicate to apply
@@ -246,14 +246,14 @@ namespace rainy::core::algorithm {
      * @brief 查找第一个满足谓词的元素。
      *
      * @tparam Iter 迭代器类型
-     * @tparam Pred 谓词类型
+     * @tparam Fx 谓词类型
      * @param first 指向范围起始的迭代器
      * @param last 指向范围末尾的迭代器
      * @param pred 要应用的谓词
      * @return 指向第一个满足pred的元素的迭代器，如果未找到则返回last
      */
-    template <typename Iter, typename Pred>
-    RAINY_NODISCARD constexpr rain_fn find_if(Iter first, Iter last, Pred pred) -> Iter {
+    template <typename Iter, typename Fx>
+    RAINY_NODISCARD constexpr rain_fn find_if(Iter first, Iter last, Fx pred) -> Iter {
         for (; first != last; ++first) {
             if (pred(*first)) {
                 return first;
@@ -267,7 +267,7 @@ namespace rainy::core::algorithm {
      * @brief Finds the first element not satisfying a predicate.
      *
      * @tparam Iter Iterator type
-     * @tparam Pred Predicate type
+     * @tparam Fx Predicate type
      * @param first Iterator to the beginning of the range
      * @param last Iterator to the end of the range
      * @param pred Predicate to apply
@@ -277,14 +277,14 @@ namespace rainy::core::algorithm {
      * @brief 查找第一个不满足谓词的元素。
      *
      * @tparam Iter 迭代器类型
-     * @tparam Pred 谓词类型
+     * @tparam Fx 谓词类型
      * @param first 指向范围起始的迭代器
      * @param last 指向范围末尾的迭代器
      * @param pred 要应用的谓词
      * @return 指向第一个不满足pred的元素的迭代器，如果未找到则返回last
      */
-    template <typename Iter, typename Pred>
-    RAINY_NODISCARD constexpr rain_fn find_if_not(Iter first, Iter last, Pred pred) -> Iter {
+    template <typename Iter, typename Fx>
+    RAINY_NODISCARD constexpr rain_fn find_if_not(Iter first, Iter last, Fx pred) -> Iter {
         for (; first != last; ++first) {
             if (!pred(*first)) {
                 return first;
@@ -330,7 +330,7 @@ namespace rainy::core::algorithm {
      *
      * @tparam Iter1 First range iterator type
      * @tparam Iter2 Second range iterator type
-     * @tparam Pred Binary predicate type
+     * @tparam Fx Binary predicate type
      * @param first1 Iterator to the beginning of the first range
      * @param last1 Iterator to the end of the first range
      * @param first2 Iterator to the beginning of the second range
@@ -344,7 +344,7 @@ namespace rainy::core::algorithm {
      *
      * @tparam Iter1 第一个范围的迭代器类型
      * @tparam Iter2 第二个范围的迭代器类型
-     * @tparam Pred 二元谓词类型
+     * @tparam Fx 二元谓词类型
      * @param first1 指向第一个范围起始的迭代器
      * @param last1 指向第一个范围末尾的迭代器
      * @param first2 指向第二个范围起始的迭代器
@@ -352,8 +352,8 @@ namespace rainy::core::algorithm {
      * @param pred 二元谓词，如果元素应被视为相等则返回true
      * @return 如果根据谓词范围相等则为true，否则为false
      */
-    template <typename Iter1, typename Iter2, typename Pred>
-    RAINY_NODISCARD inline constexpr rain_fn equal(Iter1 first1, Iter1 last1, Iter2 first2, Iter2 last2, Pred pred) -> bool {
+    template <typename Iter1, typename Iter2, typename Fx>
+    RAINY_NODISCARD inline constexpr rain_fn equal(Iter1 first1, Iter1 last1, Iter2 first2, Iter2 last2, Fx pred) -> bool {
         for (; first1 != last1 && first2 != last2 && pred(*first1, *first2); ++first2) {
             ++first1;
         }
@@ -403,7 +403,7 @@ namespace rainy::core::algorithm {
      *
      * @tparam ForwardIt Forward iterator type
      * @tparam Ty Value type
-     * @tparam Pred Comparison predicate type
+     * @tparam Fx Comparison predicate type
      * @param first Iterator to the beginning of the range
      * @param last Iterator to the end of the range
      * @param value The value to compare against
@@ -415,15 +415,15 @@ namespace rainy::core::algorithm {
      *
      * @tparam ForwardIt 前向迭代器类型
      * @tparam Ty 值类型
-     * @tparam Pred 比较谓词类型
+     * @tparam Fx 比较谓词类型
      * @param first 指向范围起始的迭代器
      * @param last 指向范围末尾的迭代器
      * @param value 要比较的值
      * @param pred 比较谓词（如果第一个参数小于第二个参数则返回true）
      * @return 指向第一个不小于value的元素的迭代器，如果未找到则返回last
      */
-    template <typename ForwardIt, typename Ty, typename Pred>
-    RAINY_NODISCARD inline constexpr rain_fn lower_bound(ForwardIt first, ForwardIt last, Ty const &value, Pred pred) -> ForwardIt {
+    template <typename ForwardIt, typename Ty, typename Fx>
+    RAINY_NODISCARD inline constexpr rain_fn lower_bound(ForwardIt first, ForwardIt last, Ty const &value, Fx pred) -> ForwardIt {
         ForwardIt it;
         using diff_t = typename utility::iterator_traits<ForwardIt>::difference_type;
         diff_t count, step;
@@ -448,7 +448,7 @@ namespace rainy::core::algorithm {
      *
      * @tparam ForwardIt Forward iterator type
      * @tparam Ty Value type
-     * @tparam Pred Comparison predicate type
+     * @tparam Fx Comparison predicate type
      * @param first Iterator to the beginning of the range
      * @param last Iterator to the end of the range
      * @param value The value to compare against
@@ -460,15 +460,15 @@ namespace rainy::core::algorithm {
      *
      * @tparam ForwardIt 前向迭代器类型
      * @tparam Ty 值类型
-     * @tparam Pred 比较谓词类型
+     * @tparam Fx 比较谓词类型
      * @param first 指向范围起始的迭代器
      * @param last 指向范围末尾的迭代器
      * @param value 要比较的值
      * @param pred 比较谓词（如果第一个参数小于第二个参数则返回true）
      * @return 指向第一个大于value的元素的迭代器，如果未找到则返回last
      */
-    template <typename ForwardIt, typename Ty, typename Pred>
-    RAINY_NODISCARD inline constexpr auto upper_bound(ForwardIt first, ForwardIt last, Ty const &value, Pred pred) -> ForwardIt {
+    template <typename ForwardIt, typename Ty, typename Fx>
+    RAINY_NODISCARD inline constexpr auto upper_bound(ForwardIt first, ForwardIt last, Ty const &value, Fx pred) -> ForwardIt {
         ForwardIt it;
         using diff_t = typename utility::iterator_traits<ForwardIt>::difference_type;
         diff_t count, step;
@@ -611,7 +611,7 @@ namespace rainy::core::algorithm {
      *
      * @tparam ForwardIt Forward iterator type
      * @tparam Ty Value type
-     * @tparam Compare Comparison function type
+     * @tparam Fx Comparison function type
      * @param first Iterator to the beginning of the sorted range
      * @param last Iterator to the end of the sorted range
      * @param value The value to search for
@@ -623,15 +623,15 @@ namespace rainy::core::algorithm {
      *
      * @tparam ForwardIt 前向迭代器类型
      * @tparam Ty 值类型
-     * @tparam Compare 比较函数类型
+     * @tparam Fx 比较函数类型
      * @param first 指向已排序范围起始的迭代器
      * @param last 指向已排序范围末尾的迭代器
      * @param value 要搜索的值
      * @param comp 比较函数（如果第一个参数小于第二个参数则返回true）
      * @return 如果找到该值则为true，否则为false
      */
-    template <typename ForwardIt, typename Ty = typename utility::iterator_traits<ForwardIt>::value_type, typename Compare>
-    constexpr rain_fn binary_search(ForwardIt first, ForwardIt last, const Ty &value, Compare comp) -> bool {
+    template <typename ForwardIt, typename Ty = typename utility::iterator_traits<ForwardIt>::value_type, typename Fx>
+    constexpr rain_fn binary_search(ForwardIt first, ForwardIt last, const Ty &value, Fx comp) -> bool {
         first = algorithm::lower_bound(first, last, value, comp);
         return (!(first == last) && !(comp(value, *first)));
     }

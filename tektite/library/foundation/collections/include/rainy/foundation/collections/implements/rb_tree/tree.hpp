@@ -48,14 +48,6 @@ namespace rainy::foundation::collections::implements {
      */
     template <bool IsMap, typename Key, typename Mapped, typename Allocator>
     class rb_node_handle {
-        template <bool, bool, typename, typename, typename, typename>
-        friend class rb_tree;
-
-        using stored_type = type_traits::other_trans::conditional_t<IsMap, core::container::pair<Key, Mapped>, Key>;
-        using node_type = rb_node<stored_type>;
-        using node_allocator = typename core::memory::allocator_traits<Allocator>::template rebind_alloc<node_type>;
-        using node_traits = core::memory::allocator_traits<node_allocator>;
-
     public:
         using key_type = Key;
         using mapped_type = type_traits::other_trans::conditional_t<IsMap, Mapped, rb_no_mapped>;
@@ -113,6 +105,14 @@ namespace rainy::foundation::collections::implements {
         }
 
     private:
+        template <bool, bool, typename, typename, typename, typename>
+        friend class rb_tree;
+
+        using stored_type = type_traits::other_trans::conditional_t<IsMap, core::container::pair<Key, Mapped>, Key>;
+        using node_type = rb_node<stored_type>;
+        using node_allocator = typename core::memory::allocator_traits<Allocator>::template rebind_alloc<node_type>;
+        using node_traits = core::memory::allocator_traits<node_allocator>;
+
         explicit rb_node_handle(node_type *node, const node_allocator &alloc) noexcept : node_(node), alloc_(alloc) {
         }
 
@@ -202,8 +202,6 @@ namespace rainy::foundation::collections::implements {
          * @brief 按键对整个元素排序的比较器适配器。
          */
         class value_compare {
-            friend class rb_tree;
-
         public:
             RAINY_NODISCARD bool operator()(const value_type &left, const value_type &right) const {
                 if constexpr (IsMap) {
@@ -217,6 +215,9 @@ namespace rainy::foundation::collections::implements {
             Compare comp;
             explicit value_compare(Compare c) : comp(c) {
             }
+
+        private:
+            friend class rb_tree;
         };
 
         rb_tree() : rb_tree(Compare(), Allocator()) {

@@ -58,9 +58,11 @@ using native_cstring = rainy::core::native_cstring;
 inline static std::size_t native_strlen(const native_char *s) {
     return std::wcslen(s);
 }
+
 inline static int native_strcmp(const native_char *a, const native_char *b) {
     return std::wcscmp(a, b);
 }
+
 inline static FILE *native_fopen(const native_char *path, const native_char *mode) {
     return _wfopen(path, mode);
 }
@@ -75,9 +77,11 @@ inline static FILE *native_fopen(const native_char *path, const native_char *mod
 inline static std::size_t native_strlen(const native_char *s) {
     return std::strlen(s);
 }
+
 inline static int native_strcmp(const native_char *a, const native_char *b) {
     return std::strcmp(a, b);
 }
+
 inline static FILE *native_fopen(const native_char *path, const native_char *mode) {
     return fopen(path, mode);
 }

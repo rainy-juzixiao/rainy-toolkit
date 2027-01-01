@@ -56,9 +56,9 @@ namespace rainy::foundation::io::implements {
 
         implementation_type create_implementation();
 
-        template <typename Executor, typename Function, typename Allocator>
-        static void dispatch(const implementation_type &impl, Executor &ex, Function &&function, const Allocator &a) {
-            using function_type = typename type_traits::other_trans::decay<Function>::type;
+        template <typename Executor, typename Fx, typename Allocator>
+        static void dispatch(const implementation_type &impl, Executor &ex, Fx &&function, const Allocator &a) {
+            using function_type = typename type_traits::other_trans::decay<Fx>::type;
             if (current_thread_strand() == impl.get()) {
                 function_type tmp(utility::move(function));
                 core::concurrency::fenced_block b(core::concurrency::fenced_block::full);
@@ -77,9 +77,9 @@ namespace rainy::foundation::io::implements {
             }
         }
 
-        template <typename Executor, typename Function, typename Allocator>
-        static void post(const implementation_type &impl, Executor &ex, Function &&function, const Allocator &a) {
-            using function_type = typename type_traits::other_trans::decay<Function>::type;
+        template <typename Executor, typename Fx, typename Allocator>
+        static void post(const implementation_type &impl, Executor &ex, Fx &&function, const Allocator &a) {
+            using function_type = typename type_traits::other_trans::decay<Fx>::type;
             using op = executor_op<function_type, Allocator>;
             typename op::ptr p = {utility::addressof(a), op::ptr::allocate(a), 0};
             p.p = new (p.v) op(utility::move(function), a);
@@ -91,9 +91,9 @@ namespace rainy::foundation::io::implements {
             }
         }
 
-        template <typename Executor, typename Function, typename Allocator>
-        static void defer(const implementation_type &impl, Executor &ex, Function &&function, const Allocator &a) {
-            using function_type = typename type_traits::other_trans::decay<Function>::type;
+        template <typename Executor, typename Fx, typename Allocator>
+        static void defer(const implementation_type &impl, Executor &ex, Fx &&function, const Allocator &a) {
+            using function_type = typename type_traits::other_trans::decay<Fx>::type;
             using op = executor_op<function_type, Allocator>;
             typename op::ptr p = {utility::addressof(a), op::ptr::allocate(a), 0};
             p.p = new (p.v) op(utility::move(function), a);
@@ -214,8 +214,8 @@ namespace rainy::foundation::io {
             return *this;
         }
 
-        template <class OtherExecutor>
-        strand &operator=(const strand<OtherExecutor> &&other) noexcept {
+        template <typename OtherExecutor>
+        rain_fn operator=(const strand<OtherExecutor> &&other) noexcept -> strand & {
             executor_ = utility::move(other);
             impl_ = utility::move(other.impl_);
             return *this;
@@ -239,18 +239,18 @@ namespace rainy::foundation::io {
             executor_.on_work_finished();
         }
 
-        template <typename Function, typename Allocator>
-        void dispatch(Function &&f, const Allocator &a) const {
+        template <typename Fx, typename Allocator>
+        void dispatch(Fx &&f, const Allocator &a) const {
             implements::strand_executor_service::dispatch(impl_, executor_, utility::move(f), a);
         }
 
-        template <typename Function, typename Allocator>
-        void post(Function &&f, const Allocator &a) const {
+        template <typename Fx, typename Allocator>
+        void post(Fx &&f, const Allocator &a) const {
             implements::strand_executor_service::post(impl_, executor_, utility::move(f), a);
         }
 
-        template <typename Function, typename Allocator>
-        void defer(Function &&f, const Allocator &a) const {
+        template <typename Fx, typename Allocator>
+        void defer(Fx &&f, const Allocator &a) const {
             implements::strand_executor_service::defer(impl_, executor_, utility::move(f), a);
         }
 

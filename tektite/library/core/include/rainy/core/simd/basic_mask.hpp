@@ -270,10 +270,10 @@ namespace rainy::core::implements {
     struct simd_select_result<basic_mask<Bytes, Abi>, T0, T0>
         : mask_select_result<basic_vec<T0, Abi>, is_vectorizable_v<T0> && sizeof(T0) == Bytes> {};
 
-    template <std::size_t Bytes, typename Abi, typename T, typename A>
-    struct simd_select_result<basic_mask<Bytes, Abi>, basic_vec<T, A>, basic_vec<T, A>>
-        : mask_select_result<basic_vec<T, A>,
-                             sizeof(T) == Bytes && type_traits::type_relations::is_same_v<A, Abi>> {};
+    template <std::size_t Bytes, typename Abi, typename Ty, typename A>
+    struct simd_select_result<basic_mask<Bytes, Abi>, basic_vec<Ty, A>, basic_vec<Ty, A>>
+        : mask_select_result<basic_vec<Ty, A>,
+                             sizeof(Ty) == Bytes && type_traits::type_relations::is_same_v<A, Abi>> {};
 }
 
 namespace rainy::core {
@@ -364,9 +364,9 @@ namespace rainy::core {
         return static_cast<simd_size_type>(0);
     }
 
-    template <typename T, typename Abi, typename UTy>
-    struct alignment<basic_vec<T, Abi>, UTy>
-        : type_traits::helper::integral_constant<std::size_t, sizeof(implements::register_t<T, Abi>)> {};
+    template <typename Ty, typename Abi, typename UTy>
+    struct alignment<basic_vec<Ty, Abi>, UTy>
+        : type_traits::helper::integral_constant<std::size_t, sizeof(implements::register_t<Ty, Abi>)> {};
 
     template <std::size_t Bytes, typename Abi, typename UTy>
     struct alignment<basic_mask<Bytes, Abi>, UTy>

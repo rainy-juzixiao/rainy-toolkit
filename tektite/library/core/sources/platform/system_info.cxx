@@ -262,12 +262,15 @@ namespace rainy::core::builtin {
         static bool avx512pf() {
             return cpu_rep.f_7_ebx[26];
         }
+
         static bool avx512er() {
             return cpu_rep.f_7_ebx[27];
         }
+
         static bool avx512cd() {
             return cpu_rep.f_7_ebx[28];
         }
+
         static bool sha() {
             return cpu_rep.f_7_ebx[29];
         }
@@ -279,18 +282,23 @@ namespace rainy::core::builtin {
         static bool lahf() {
             return cpu_rep.f_81_ecx[0];
         }
+
         static bool lzcnt() {
             return cpu_rep.is_intel && cpu_rep.f_81_ecx[5];
         }
+
         static bool abm() {
             return cpu_rep.is_amd && cpu_rep.f_81_ecx[5];
         }
+
         static bool sse4a() {
             return cpu_rep.is_amd && cpu_rep.f_81_ecx[6];
         }
+
         static bool xop() {
             return cpu_rep.is_amd && cpu_rep.f_81_ecx[11];
         }
+
         static bool tbm() {
             return cpu_rep.is_amd && cpu_rep.f_81_ecx[21];
         }

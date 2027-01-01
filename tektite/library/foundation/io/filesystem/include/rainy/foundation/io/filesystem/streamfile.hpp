@@ -205,6 +205,7 @@ namespace rainy::foundation::io::filesystem {
         RAINY_NODISCARD std::uintptr_t native_handle() const noexcept {
             return file_.native_handle();
         }
+
         RAINY_NODISCARD executor_type get_executor() noexcept {
             return file_.get_executor();
         }

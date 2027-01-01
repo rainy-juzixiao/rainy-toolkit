@@ -18,31 +18,34 @@
 
 namespace views = rainy::core::collections::views;
 
-template <typename T>
-class vector_view : public views::view_interface<vector_view<T>> {
+template <typename Ty>
+class vector_view : public views::view_interface<vector_view<Ty>> {
 public:
-    using iterator = T *;
+    using iterator = Ty *;
     using difference_type = std::ptrdiff_t;
 
-    vector_view(T *first, T *last) : first_(first), last_(last) {
+    vector_view(Ty *first, Ty *last) : first_(first), last_(last) {
     }
 
-    iterator begin() const {
+    rain_fn begin() const -> iterator {
         return first_;
     }
-    iterator end() const {
+
+    rain_fn end() const -> iterator {
         return last_;
     }
-    iterator cbegin() const {
+
+    rain_fn cbegin() const -> iterator {
         return first_;
     }
-    iterator cend() const {
+
+    rain_fn cend() const -> iterator {
         return last_;
     }
 
 private:
-    T *first_;
-    T *last_;
+    Ty *first_;
+    Ty *last_;
 };
 
 TEST_CASE("view_interface provides range interface", "[collections][views]") {

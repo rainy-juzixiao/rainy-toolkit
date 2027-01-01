@@ -53,7 +53,7 @@ namespace testing {
             return 2;
         }
     };
-} // namespace testing
+}
 
 template <>
 struct std::hash<rainy::core::text::hashed_string> {

@@ -2033,7 +2033,7 @@ namespace rainy::core::text {
      * \lang simp-chinese
      * @brief 从迭代器对推导字符类型的推导指引。
      */
-    template <typename It, class End>
+    template <typename It, typename End>
     basic_string_view(It, End) -> basic_string_view<type_traits::extras::iterators::iter_value_t<It>>;
 
     /**

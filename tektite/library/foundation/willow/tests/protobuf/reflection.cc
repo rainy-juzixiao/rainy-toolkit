@@ -78,7 +78,7 @@ struct r_scalars : add_reflection<r_scalars>, add_unknown_fields<r_scalars> {
         member_field<"b", proto::bytes, 13, &r_scalars::b>>
         protobuf_fields{};
 };
-} // namespace
+}
 
 TEST_CASE("protobuf reflection - get scalar fields by name and number",
           "[willow][protobuf][reflection]") {

@@ -20,12 +20,13 @@
 #include <rainy/core/platform.hpp>
 #include <rainy/core/type_traits.hpp>
 
+namespace rainy::utility::implements {
+    template <typename Ty, typename... Args>
+    RAINY_INLINE_CONSTEXPR std::size_t arg_extractor_count_v =
+        (0 + ... + (type_traits::type_relations::is_same_v<Ty, type_traits::other_trans::decay_t<Args>> ? 1 : 0));
+}
+
 namespace rainy::utility {
-    namespace implements {
-        template <typename Ty, typename... Args>
-        RAINY_INLINE_CONSTEXPR std::size_t arg_extractor_count_v =
-            (0 + ... + (type_traits::type_relations::is_same_v<Ty, type_traits::other_trans::decay_t<Args>> ? 1 : 0));
-    }
 
     template <typename Ty, typename... Args>
     class arg_extractor {

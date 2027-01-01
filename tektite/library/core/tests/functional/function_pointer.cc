@@ -24,12 +24,15 @@ struct TestClass {
     int add(int a, int b) {
         return a + b;
     }
+
     int get() const {
         return value;
     }
+
     void set(int v) {
         value = v;
     }
+
     static int static_add(int a, int b) {
         return a + b;
     }
@@ -38,6 +41,7 @@ struct TestClass {
 int free_add(int a, int b) {
     return a + b;
 }
+
 int free_mul(int a, int b) {
     return a * b;
 }

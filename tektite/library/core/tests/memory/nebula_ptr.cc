@@ -213,6 +213,7 @@ TEST_CASE("nebula_ptr destructor deletes owned resource", "[nebula_ptr]") {
     static int alive = 0;
     struct Tracker {
         Tracker() { ++alive; }
+
         ~Tracker() { --alive; }
     };
 
@@ -334,6 +335,7 @@ TEST_CASE("nebula_ptr array destructor deletes array", "[nebula_ptr][array_spec]
     static int alive = 0;
     struct Tracker {
         Tracker() { ++alive; }
+
         ~Tracker() { --alive; }
     };
 

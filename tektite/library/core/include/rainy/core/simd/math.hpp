@@ -22,24 +22,24 @@
 #include <rainy/core/simd/math_common.hpp>
 
 namespace rainy::core::implements {
-    template <typename R, typename V, typename F>
-    RAINY_CONSTEXPR26 R map_unary(const V &val, F f) {
+    template <typename R, typename V, typename Fx>
+    RAINY_CONSTEXPR26 rain_fn map_unary(const V &val, Fx f) -> R {
         return R{[&](auto index) {
             const simd_size_type i = static_cast<simd_size_type>(index);
             return f(val[i]);
         }};
     }
 
-    template <typename R, typename A, typename B, typename F>
-    RAINY_CONSTEXPR26 R map_binary(const A &left, const B &right, F f) {
+    template <typename R, typename A, typename B, typename Fx>
+    RAINY_CONSTEXPR26 rain_fn map_binary(const A &left, const B &right, Fx f) -> R {
         return R{[&](auto index) {
             const simd_size_type i = static_cast<simd_size_type>(index);
             return f(left[i], right[i]);
         }};
     }
 
-    template <typename R, typename A, typename B, typename C, typename F>
-    RAINY_CONSTEXPR26 R map_ternary(const A &first, const B &second, const C &third, F f) {
+    template <typename R, typename A, typename B, typename C, typename Fx>
+    RAINY_CONSTEXPR26 rain_fn map_ternary(const A &first, const B &second, const C &third, Fx f) -> R {
         return R{[&](auto index) {
             const simd_size_type i = static_cast<simd_size_type>(index);
             return f(first[i], second[i], third[i]);

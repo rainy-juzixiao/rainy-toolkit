@@ -27,16 +27,20 @@ struct tracked {
     explicit tracked(int v) : value(v) {
         ++alive;
     }
+
     tracked(const tracked &other) : value(other.value) {
         ++alive;
     }
+
     tracked(tracked &&other) noexcept : value(other.value) {
         ++alive;
     }
+
     tracked &operator=(const tracked &other) {
         value = other.value;
         return *this;
     }
+
     ~tracked() {
         --alive;
     }

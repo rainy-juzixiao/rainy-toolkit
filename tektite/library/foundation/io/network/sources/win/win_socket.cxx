@@ -32,6 +32,7 @@ namespace rainy::foundation::io::net::implements {
             WSADATA wd{};
             std::ignore = ::WSAStartup(MAKEWORD(2, 2), &wd);
         }
+
         ~wsa_init() {
             ::WSACleanup();
         }

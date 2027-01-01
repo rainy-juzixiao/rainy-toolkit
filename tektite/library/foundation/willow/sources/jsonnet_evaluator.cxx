@@ -71,6 +71,7 @@ namespace rainy::foundation::willow::jsonnet::implements {
                 }
                 ++counter_;
             }
+
             ~eval_depth_guard() {
                 --counter_;
             }

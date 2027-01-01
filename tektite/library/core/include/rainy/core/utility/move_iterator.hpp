@@ -16,7 +16,7 @@
 #ifndef RAINY_CORE_UTILITY_MOVE_ITERATOR_HPP
 #define RAINY_CORE_UTILITY_MOVE_ITERATOR_HPP
 #include <rainy/core/platform.hpp>
-#include <rainy/core/type_traits/implements.hpp>
+#include <rainy/core/type_traits/trait_primitives.hpp>
 #include <rainy/core/type_traits/iter_traits.hpp>
 #include <rainy/core/type_traits/modifers.hpp>
 #include <rainy/core/type_traits/primary_types.hpp>

@@ -76,13 +76,13 @@ namespace rainy::functional::implements {
         }
     }
 
-    template <typename Rx, typename Callable, typename Class, typename... Args>
+    template <typename Rx, typename Fx, typename Class, typename... Args>
     struct is_invocable_fp_object
-        : type_traits::logical_traits::disjunction<type_traits::properties::is_invocable_r<Rx, Callable, Class &, Args...>,
-                                                   type_traits::properties::is_invocable_r<Rx, Callable, Class, Args...>> {};
+        : type_traits::logical_traits::disjunction<type_traits::properties::is_invocable_r<Rx, Fx, Class &, Args...>,
+                                                   type_traits::properties::is_invocable_r<Rx, Fx, Class, Args...>> {};
 
-    template <typename Rx, typename Callable, typename... Args>
-    struct is_invocable_fp_object<Rx, Callable, void, Args...> : type_traits::properties::is_invocable_r<Rx, Callable, Args...> {};
+    template <typename Rx, typename Fx, typename... Args>
+    struct is_invocable_fp_object<Rx, Fx, void, Args...> : type_traits::properties::is_invocable_r<Rx, Fx, Args...> {};
 
     template <typename Fx, typename Rx, typename Class, typename... Args>
     struct function_pointer_impl {
@@ -382,11 +382,11 @@ namespace rainy::functional::implements {
     template <typename Class, typename Pointer, typename... UArgs>
     RAINY_INLINE constexpr rain_fn fp_invoke_impl(Pointer pointer, Class *object, UArgs &&...args) -> decltype(auto);
 
-    template <typename Rx, typename Callable, typename Class, typename... Args>
+    template <typename Rx, typename Fx, typename Class, typename... Args>
     struct is_invocable_fp_object;
 
-    template <typename Rx, typename Callable, typename... Args>
-    struct is_invocable_fp_object<Rx, Callable, void, Args...>;
+    template <typename Rx, typename Fx, typename... Args>
+    struct is_invocable_fp_object<Rx, Fx, void, Args...>;
 
     /**
      * \lang english

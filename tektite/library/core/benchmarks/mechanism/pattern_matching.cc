@@ -48,7 +48,7 @@ namespace {
         }
         return salt % 3;
     }
-} // namespace
+}
 
 static void bm_variant_dsl(benchmark::State &state) {
     const std::size_t salt = static_cast<std::size_t>(state.range(0));

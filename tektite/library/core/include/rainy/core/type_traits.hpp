@@ -23,7 +23,7 @@
 #include <rainy/core/type_traits/common_type.hpp>
 #include <rainy/core/type_traits/decay.hpp>
 #include <rainy/core/type_traits/helper.hpp>
-#include <rainy/core/type_traits/implements.hpp>
+#include <rainy/core/type_traits/trait_primitives.hpp>
 #include <rainy/core/type_traits/iter_traits.hpp>
 #include <rainy/core/type_traits/limits.hpp>
 #include <rainy/core/type_traits/logical.hpp>
@@ -150,7 +150,7 @@ namespace rainy::utility {
      *
      * @tparam Ty 要检查的类型
      */
-    template <class>
+    template <typename>
     constexpr bool is_in_place_index_specialization = false;
 
     /**
@@ -196,16 +196,16 @@ namespace rainy::utility {
      * @brief RAII wrapper that invokes a callable when it goes out of scope.
      *         The invocation can be canceled via to_invalidate.
      *
-     * @tparam Callable The callable type to invoke on destruction
+     * @tparam Fx The callable type to invoke on destruction
      *
      * \lang simp-chinese
      * @brief 在离开作用域时调用可调用对象的 RAII 包装器。
      *         可以通过 to_invalidate 取消调用。
      *
-     * @tparam Callable 析构时要调用的可调用对象类型
+     * @tparam Fx 析构时要调用的可调用对象类型
      */
-    template <typename Callable>
-    class finally_impl : Callable { // NOLINT
+    template <typename Fx>
+    class finally_impl : Fx { // NOLINT
     public:
         /**
          * \lang english
@@ -218,7 +218,7 @@ namespace rainy::utility {
          *
          * @param callable 析构时要调用的可调用对象
          */
-        finally_impl(Callable &&callable) noexcept : Callable(utility::forward<Callable>(callable)), invalidate_(false) { // NOLINT
+        finally_impl(Fx &&callable) noexcept : Fx(utility::forward<Fx>(callable)), invalidate_(false) { // NOLINT
         }
 
         /**
@@ -318,17 +318,17 @@ namespace rainy::utility {
          * \lang english
          * @brief Sets the invalidation state based on the result of a predicate.
          *
-         * @tparam Pred The predicate type
+         * @tparam Fx1 The predicate type
          * @param pred The predicate whose result determines the invalidation state
          *
          * \lang simp-chinese
          * @brief 根据谓词的结果设置失效状态。
          *
-         * @tparam Pred 谓词类型
+         * @tparam Fx1 谓词类型
          * @param pred 其结果决定失效状态的谓词
          */
-        template <typename Pred>
-        void set_condition(Pred &&pred) {
+        template <typename Fx1>
+        void set_condition(Fx1 &&pred) {
             invalidate_ = static_cast<bool>(pred());
         }
 
@@ -340,20 +340,20 @@ namespace rainy::utility {
      * \lang english
      * @brief Creates a finally_impl that invokes the callable when it goes out of scope.
      *
-     * @tparam Callable The callable type
+     * @tparam Fx The callable type
      * @param callable The callable to invoke on destruction
      * @return A finally_impl wrapping the callable
      *
      * \lang simp-chinese
      * @brief 创建一个 finally_impl，在离开作用域时调用可调用对象。
      *
-     * @tparam Callable 可调用对象类型
+     * @tparam Fx 可调用对象类型
      * @param callable 析构时要调用的可调用对象
      * @return 包装了可调用对象的 finally_impl
      */
-    template <typename Callable>
-    auto make_finally(Callable &&callable) -> finally_impl<Callable> {
-        return finally_impl<Callable>(utility::forward<Callable>(callable));
+    template <typename Fx>
+    auto make_finally(Fx &&callable) -> finally_impl<Fx> {
+        return finally_impl<Fx>(utility::forward<Fx>(callable));
     }
 }
 
@@ -3030,11 +3030,11 @@ namespace rainy::utility::implements {
     struct invoker_functor {
         static constexpr auto strategy = invoker_strategy::functor;
 
-        template <typename Callable, typename... Args>
-        static constexpr auto invoke(Callable &&object, Args &&...args) noexcept(
-            noexcept(static_cast<Callable &&>(object)(static_cast<Args &&>(args)...))) //
-            -> decltype(static_cast<Callable &&>(object)(static_cast<Args &&>(args)...)) {
-            return static_cast<Callable &&>(object)(static_cast<Args &&>(args)...);
+        template <typename Fx, typename... Args>
+        static constexpr auto invoke(Fx &&object,
+                                     Args &&...args) noexcept(noexcept(static_cast<Fx &&>(object)(static_cast<Args &&>(args)...))) //
+            -> decltype(static_cast<Fx &&>(object)(static_cast<Args &&>(args)...)) {
+            return static_cast<Fx &&>(object)(static_cast<Args &&>(args)...);
         }
     };
 
@@ -3100,13 +3100,13 @@ namespace rainy::utility::implements {
     };
 
 
-    template <typename Callable, typename Ty1, typename RemoveCvref = type_traits::modifers::remove_cvref_t<Callable>,
+    template <typename Fx, typename Ty1, typename RemoveCvref = type_traits::modifers::remove_cvref_t<Fx>,
               bool _Is_pmf = type_traits::primary_types::is_member_function_pointer_v<RemoveCvref>,
               bool _Is_pmd = type_traits::primary_types::is_member_object_pointer_v<RemoveCvref>>
     struct invoker_impl;
 
-    template <typename Callable, typename Ty1, typename RemoveCvref>
-    struct invoker_impl<Callable, Ty1, RemoveCvref, true, false>
+    template <typename Fx, typename Ty1, typename RemoveCvref>
+    struct invoker_impl<Fx, Ty1, RemoveCvref, true, false>
         : type_traits::other_trans::conditional_t<
               type_traits::type_relations::is_same_v<
                   typename rainy::type_traits::primary_types::member_pointer_traits<RemoveCvref>::class_type,
@@ -3118,8 +3118,8 @@ namespace rainy::utility::implements {
                                                           type_traits::modifers::remove_cvref_t<Ty1>, std::reference_wrapper>,
                                                       invoker_pmf_refwrap, invoker_pmf_pointer>> {};
 
-    template <typename Callable, typename Ty1, typename RemoveCvref>
-    struct invoker_impl<Callable, Ty1, RemoveCvref, false, true>
+    template <typename Fx, typename Ty1, typename RemoveCvref>
+    struct invoker_impl<Fx, Ty1, RemoveCvref, false, true>
         : type_traits::other_trans::conditional_t<
               type_traits::type_relations::is_same_v<
                   typename rainy::type_traits::primary_types::member_pointer_traits<RemoveCvref>::class_type,
@@ -3131,12 +3131,12 @@ namespace rainy::utility::implements {
                                                           type_traits::modifers::remove_cvref_t<Ty1>, std::reference_wrapper>,
                                                       invoker_pmd_refwrap, invoker_pmd_pointer>> {};
 
-    template <typename Callable, typename Ty1, typename RemoveCvref>
-    struct invoker_impl<Callable, Ty1, RemoveCvref, false, false> : invoker_functor {};
+    template <typename Fx, typename Ty1, typename RemoveCvref>
+    struct invoker_impl<Fx, Ty1, RemoveCvref, false, false> : invoker_functor {};
 
-    template <typename Callable, typename Ty1>
+    template <typename Fx, typename Ty1>
     struct select_invoker {
-        static constexpr auto value = invoker_impl<Callable, Ty1>::strategy;
+        static constexpr auto value = invoker_impl<Fx, Ty1>::strategy;
     };
 }
 
@@ -3146,18 +3146,18 @@ namespace rainy::utility {
      * @brief Primary template for function object invoker.
      *         Provides a unified interface for invoking various callable types.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Ty1 The type of the first argument (or void if not applicable)
      *
      * \lang simp-chinese
      * @brief 函数对象调用器的主模板。
      *         为调用各种可调用类型提供统一接口。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Ty1 第一个参数的类型（如果不适用则为void）
      */
-    template <typename Callable, typename Ty1 = void>
-    struct invoker : implements::invoker_impl<Callable, Ty1> {};
+    template <typename Fx, typename Ty1 = void>
+    struct invoker : implements::invoker_impl<Fx, Ty1> {};
 }
 
 namespace rainy::utility {
@@ -3165,28 +3165,27 @@ namespace rainy::utility {
      * \lang english
      * @brief Invokes a callable object with no arguments.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @param obj The callable object to invoke
      * @return The result of invoking the callable object
      *
      * \lang simp-chinese
      * @brief 调用无参数的可调用对象。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @param obj 要调用的可调用对象
      * @return 调用可调用对象的结果
      */
-    template <typename Callable>
-    constexpr RAINY_INLINE auto invoke(Callable &&obj) noexcept(noexcept(static_cast<Callable &&>(obj)()))
-        -> decltype(static_cast<Callable &&>(obj)()) {
-        return static_cast<Callable &&>(obj)();
+    template <typename Fx>
+    constexpr RAINY_INLINE auto invoke(Fx &&obj) noexcept(noexcept(static_cast<Fx &&>(obj)())) -> decltype(static_cast<Fx &&>(obj)()) {
+        return static_cast<Fx &&>(obj)();
     }
 
     /**
      * \lang english
      * @brief Invokes a callable object with one or more arguments.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Ty1 The type of the first argument
      * @tparam Args The types of the remaining arguments
      * @param obj The callable object to invoke
@@ -3197,7 +3196,7 @@ namespace rainy::utility {
      * \lang simp-chinese
      * @brief 调用带有一个或多个参数的可调用对象。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Ty1 第一个参数的类型
      * @tparam Args 剩余参数的类型
      * @param obj 要调用的可调用对象
@@ -3205,21 +3204,19 @@ namespace rainy::utility {
      * @param args 剩余参数
      * @return 使用给定参数调用可调用对象的结果
      */
-    template <typename Callable, typename Ty1, typename... Args>
-    constexpr RAINY_INLINE auto invoke(Callable &&obj, Ty1 &&arg1, Args &&...args) noexcept(noexcept(
-        invoker<Callable, Ty1>::invoke(static_cast<Callable &&>(obj), static_cast<Ty1 &&>(arg1), static_cast<Args &&>(args)...)))
-        -> decltype(invoker<Callable, Ty1>::invoke(static_cast<Callable &&>(obj), static_cast<Ty1 &&>(arg1),
-                                                   static_cast<Args &&>(args)...)) {
-        return invoker<Callable, Ty1>::invoke(utility::forward<Callable>(obj), utility::forward<Ty1>(arg1),
-                                              utility::forward<Args>(args)...);
+    template <typename Fx, typename Ty1, typename... Args>
+    constexpr RAINY_INLINE auto invoke(Fx &&obj, Ty1 &&arg1, Args &&...args) noexcept(
+        noexcept(invoker<Fx, Ty1>::invoke(static_cast<Fx &&>(obj), static_cast<Ty1 &&>(arg1), static_cast<Args &&>(args)...)))
+        -> decltype(invoker<Fx, Ty1>::invoke(static_cast<Fx &&>(obj), static_cast<Ty1 &&>(arg1), static_cast<Args &&>(args)...)) {
+        return invoker<Fx, Ty1>::invoke(utility::forward<Fx>(obj), utility::forward<Ty1>(arg1), utility::forward<Args>(args)...);
     }
 }
 
 namespace rainy::utility::implements {
-    template <typename Callable, typename Tuple, std::size_t... Indices>
-    constexpr decltype(auto) apply_impl(Callable &&obj, Tuple &&tuple, type_traits::helper::index_sequence<Indices...>) noexcept(
-        noexcept(utility::invoke(utility::forward<Callable>(obj), std::get<Indices>(utility::forward<Tuple>(tuple))...))) {
-        return utility::invoke(utility::forward<Callable>(obj), std::get<Indices>(utility::forward<Tuple>(tuple))...);
+    template <typename Fx, typename Tuple, std::size_t... Indices>
+    constexpr decltype(auto) apply_impl(Fx &&obj, Tuple &&tuple, type_traits::helper::index_sequence<Indices...>) noexcept(
+        noexcept(utility::invoke(utility::forward<Fx>(obj), std::get<Indices>(utility::forward<Tuple>(tuple))...))) {
+        return utility::invoke(utility::forward<Fx>(obj), std::get<Indices>(utility::forward<Tuple>(tuple))...);
     }
 }
 
@@ -3228,7 +3225,7 @@ namespace rainy::utility {
      * \lang english
      * @brief Invokes a callable object with the arguments from a tuple.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Tuple The type of the tuple containing the arguments
      * @param obj The callable object to invoke
      * @param tuple The tuple containing the arguments to pass to the callable
@@ -3237,18 +3234,18 @@ namespace rainy::utility {
      * \lang simp-chinese
      * @brief 使用元组中的参数调用可调用对象。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Tuple 包含参数的元组类型
      * @param obj 要调用的可调用对象
      * @param tuple 包含要传递给可调用对象的参数的元组
      * @return 使用解包后的元组参数调用可调用对象的结果
      */
-    template <typename Callable, typename Tuple>
-    constexpr decltype(auto) apply(Callable &&obj, Tuple &&tuple) noexcept(noexcept(implements::apply_impl(
-        utility::forward<Callable>(obj), utility::forward<Tuple>(tuple),
+    template <typename Fx, typename Tuple>
+    constexpr decltype(auto) apply(Fx &&obj, Tuple &&tuple) noexcept(noexcept(implements::apply_impl(
+        utility::forward<Fx>(obj), utility::forward<Tuple>(tuple),
         type_traits::helper::make_index_sequence<std::tuple_size_v<type_traits::modifers::remove_reference_t<Tuple>>>{}))) {
         return implements::apply_impl(
-            utility::forward<Callable>(obj), utility::forward<Tuple>(tuple),
+            utility::forward<Fx>(obj), utility::forward<Tuple>(tuple),
             type_traits::helper::make_index_sequence<std::tuple_size_v<type_traits::modifers::remove_reference_t<Tuple>>>{});
     }
 }
@@ -3272,7 +3269,7 @@ namespace rainy::type_traits::properties::implements {
                                                                     properties::is_invoke_nothrow_convertible<type, Rx_>>>>>;
     };
 
-    template <typename Void, typename Callable>
+    template <typename Void, typename Fx>
     struct invoke_traits_zero {
         using is_invocable = helper::false_type;
         using is_nothrow_invocable = helper::false_type;
@@ -3281,15 +3278,15 @@ namespace rainy::type_traits::properties::implements {
         template <typename Rx>
         using is_nothrow_invocable_r = helper::false_type;
         using is_void_ = primary_types::is_void<Void>;
-        using Callable_type_ = Callable;
+        using Callable_type_ = Fx;
     };
 
-    template <typename Callable>
-    using decltype_invoke_zero = decltype(utility::declval<Callable>()());
+    template <typename Fx>
+    using decltype_invoke_zero = decltype(utility::declval<Fx>()());
 
-    template <typename Callable>
-    struct invoke_traits_zero<other_trans::void_t<decltype_invoke_zero<Callable>>, Callable>
-        : invoke_traits_common<decltype_invoke_zero<Callable>, noexcept(utility::declval<Callable>()())> {};
+    template <typename Fx>
+    struct invoke_traits_zero<other_trans::void_t<decltype_invoke_zero<Fx>>, Fx>
+        : invoke_traits_common<decltype_invoke_zero<Fx>, noexcept(utility::declval<Fx>()())> {};
 
     template <typename Void, typename... Args>
     struct invoke_traits_nonzero {
@@ -3305,31 +3302,31 @@ namespace rainy::type_traits::properties::implements {
         using is_void_ = primary_types::is_void<Void>;
     };
 
-    template <typename Callable, typename Ty1, typename... Args>
-    using decltype_invoke_nonzero = decltype(utility::invoker<Callable, Ty1>::invoke(
-        utility::declval<Callable>(), utility::declval<Ty1>(), utility::declval<Args>()...));
+    template <typename Fx, typename Ty1, typename... Args>
+    using decltype_invoke_nonzero =
+        decltype(utility::invoker<Fx, Ty1>::invoke(utility::declval<Fx>(), utility::declval<Ty1>(), utility::declval<Args>()...));
 
-    template <typename Callable, typename Ty1, typename... Args>
-    struct invoke_traits_nonzero<other_trans::void_t<decltype_invoke_nonzero<Callable, Ty1, Args...>>, Callable, Ty1, Args...>
-        : invoke_traits_common<decltype_invoke_nonzero<Callable, Ty1, Args...>,
-                               noexcept(utility::invoker<Callable, Ty1>::invoke(utility::declval<Callable>(), utility::declval<Ty1>(),
-                                                                                utility::declval<Args>()...))> {};
+    template <typename Fx, typename Ty1, typename... Args>
+    struct invoke_traits_nonzero<other_trans::void_t<decltype_invoke_nonzero<Fx, Ty1, Args...>>, Fx, Ty1, Args...>
+        : invoke_traits_common<decltype_invoke_nonzero<Fx, Ty1, Args...>,
+                               noexcept(utility::invoker<Fx, Ty1>::invoke(utility::declval<Fx>(), utility::declval<Ty1>(),
+                                                                          utility::declval<Args>()...))> {};
 
-    template <typename Callable, typename... Args>
-    using select_invoke_traits = other_trans::conditional_t<sizeof...(Args) == 0, invoke_traits_zero<void, Callable>,
-                                                            invoke_traits_nonzero<void, Callable, Args...>>;
+    template <typename Fx, typename... Args>
+    using select_invoke_traits =
+        other_trans::conditional_t<sizeof...(Args) == 0, invoke_traits_zero<void, Fx>, invoke_traits_nonzero<void, Fx, Args...>>;
 
-    template <typename Rx, typename Callable, typename... Args>
-    using is_invocable_r_helper = typename select_invoke_traits<Callable, Args...>::template is_invocable_r<Rx>;
+    template <typename Rx, typename Fx, typename... Args>
+    using is_invocable_r_helper = typename select_invoke_traits<Fx, Args...>::template is_invocable_r<Rx>;
 
-    template <typename Callable, typename... Args>
-    using is_invocable_helper = typename select_invoke_traits<Callable, Args...>::is_invocable;
+    template <typename Fx, typename... Args>
+    using is_invocable_helper = typename select_invoke_traits<Fx, Args...>::is_invocable;
 
-    template <typename Callable, typename... Args>
-    using is_nothrow_invocable_helper = typename select_invoke_traits<Callable, Args...>::is_nothrow_invocable;
+    template <typename Fx, typename... Args>
+    using is_nothrow_invocable_helper = typename select_invoke_traits<Fx, Args...>::is_nothrow_invocable;
 
-    template <typename Rx, typename Callable, typename... Args>
-    using is_nothrow_invocable_r_helper = typename select_invoke_traits<Callable, Args...>::template is_nothrow_invocable_r<Rx>;
+    template <typename Rx, typename Fx, typename... Args>
+    using is_nothrow_invocable_r_helper = typename select_invoke_traits<Fx, Args...>::template is_nothrow_invocable_r<Rx>;
 }
 
 namespace rainy::type_traits::properties {
@@ -3339,18 +3336,18 @@ namespace rainy::type_traits::properties {
      *         and the result is convertible to the specified return type.
      *
      * @tparam Rx The required return type
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用，并且结果可以转换为指定的返回类型的变量模板。
      *
      * @tparam Rx 要求的返回类型
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Rx, typename Callable, typename... Args>
-    RAINY_CONSTEXPR_BOOL is_invocable_r_v = implements::is_invocable_r_helper<Rx, Callable, Args...>::value;
+    template <typename Rx, typename Fx, typename... Args>
+    RAINY_CONSTEXPR_BOOL is_invocable_r_v = implements::is_invocable_r_helper<Rx, Fx, Args...>::value;
 
     /**
      * \lang english
@@ -3358,118 +3355,118 @@ namespace rainy::type_traits::properties {
      *         and the result is convertible to the specified return type.
      *
      * @tparam Rx The required return type
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用，并且结果可以转换为指定的返回类型的类型模板。
      *
      * @tparam Rx 要求的返回类型
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Rx, typename Callable, typename... Args>
-    struct is_invocable_r : helper::bool_constant<is_invocable_r_v<Rx, Callable, Args...>> {};
+    template <typename Rx, typename Fx, typename... Args>
+    struct is_invocable_r : helper::bool_constant<is_invocable_r_v<Rx, Fx, Args...>> {};
 
     /**
      * \lang english
      * @brief Variable template for checking if a callable object can be invoked with the given arguments.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用的变量模板。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Callable, typename... Args>
-    RAINY_CONSTEXPR_BOOL is_invocable_v = implements::is_invocable_helper<Callable, Args...>::value;
+    template <typename Fx, typename... Args>
+    RAINY_CONSTEXPR_BOOL is_invocable_v = implements::is_invocable_helper<Fx, Args...>::value;
 
     /**
      * \lang english
      * @brief Type template for checking if a callable object can be invoked with the given arguments.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用的类型模板。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Callable, typename... Args>
-    struct is_invocable : helper::bool_constant<is_invocable_v<Callable, Args...>> {};
+    template <typename Fx, typename... Args>
+    struct is_invocable : helper::bool_constant<is_invocable_v<Fx, Args...>> {};
 
     /**
      * \lang english
      * @brief Type template that yields the result type of invoking a callable object with the given arguments.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 产生使用给定参数调用可调用对象的结果类型的类型模板。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Callable, typename... Args>
+    template <typename Fx, typename... Args>
     struct invoke_result {
-        using type = typename implements::select_invoke_traits<Callable, Args...>::type;
+        using type = typename implements::select_invoke_traits<Fx, Args...>::type;
     };
 
     /**
      * \lang english
      * @brief Alias template for invoke_result, providing direct access to the result type.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief invoke_result 的别名模板，提供对结果类型的直接访问。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Callable, typename... Args>
-    using invoke_result_t = typename invoke_result<Callable, Args...>::type;
+    template <typename Fx, typename... Args>
+    using invoke_result_t = typename invoke_result<Fx, Args...>::type;
 
     /**
      * \lang english
      * @brief Variable template for checking if a callable object can be invoked with the given arguments
      *         without throwing exceptions.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用且不抛出异常的变量模板。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Callable, typename... Args>
-    RAINY_CONSTEXPR_BOOL is_nothrow_invocable_v = implements::is_nothrow_invocable_helper<Callable, Args...>::value;
+    template <typename Fx, typename... Args>
+    RAINY_CONSTEXPR_BOOL is_nothrow_invocable_v = implements::is_nothrow_invocable_helper<Fx, Args...>::value;
 
     /**
      * \lang english
      * @brief Type template for checking if a callable object can be invoked with the given arguments
      *         without throwing exceptions.
      *
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用且不抛出异常的类型模板。
      *
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Callable, typename... Args>
-    struct is_nothrow_invocable : helper::bool_constant<is_nothrow_invocable_v<Callable, Args...>> {};
+    template <typename Fx, typename... Args>
+    struct is_nothrow_invocable : helper::bool_constant<is_nothrow_invocable_v<Fx, Args...>> {};
 
     /**
      * \lang english
@@ -3477,18 +3474,18 @@ namespace rainy::type_traits::properties {
      *         without throwing exceptions, and the result is convertible to the specified return type.
      *
      * @tparam Rx The required return type
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用且不抛出异常，并且结果可以转换为指定的返回类型的变量模板。
      *
      * @tparam Rx 要求的返回类型
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Rx, typename Callable, typename... Args>
-    RAINY_CONSTEXPR_BOOL is_nothrow_invocable_r_v = implements::is_nothrow_invocable_r_helper<Rx, Callable, Args...>::value;
+    template <typename Rx, typename Fx, typename... Args>
+    RAINY_CONSTEXPR_BOOL is_nothrow_invocable_r_v = implements::is_nothrow_invocable_r_helper<Rx, Fx, Args...>::value;
 
     /**
      * \lang english
@@ -3496,18 +3493,18 @@ namespace rainy::type_traits::properties {
      *         without throwing exceptions, and the result is convertible to the specified return type.
      *
      * @tparam Rx The required return type
-     * @tparam Callable The type of the callable object
+     * @tparam Fx The type of the callable object
      * @tparam Args The types of the arguments
      *
      * \lang simp-chinese
      * @brief 检查可调用对象是否可以使用给定参数调用且不抛出异常，并且结果可以转换为指定的返回类型的类型模板。
      *
      * @tparam Rx 要求的返回类型
-     * @tparam Callable 可调用对象的类型
+     * @tparam Fx 可调用对象的类型
      * @tparam Args 参数的类型
      */
-    template <typename Rx, typename Callable, typename... Args>
-    struct is_nothrow_invocable_r : helper::bool_constant<is_nothrow_invocable_r_v<Rx, Callable, Args...>> {};
+    template <typename Rx, typename Fx, typename... Args>
+    struct is_nothrow_invocable_r : helper::bool_constant<is_nothrow_invocable_r_v<Rx, Fx, Args...>> {};
 }
 
 namespace rainy::type_traits::composite_types {

@@ -43,6 +43,7 @@ namespace rainy::foundation::collections {
     template <typename Key, typename Hash = utility::hash<Key>, typename KeyEqual = functional::equal<Key>,
               typename Allocator = core::memory::allocator<Key>>
     class dense_set : public implements::dense_table<erase_policy::backshift, false, Key, Key, Hash, KeyEqual, Allocator> {
+    private:
         using base = implements::dense_table<erase_policy::backshift, false, Key, Key, Hash, KeyEqual, Allocator>;
 
     public:

@@ -20,7 +20,7 @@
 
 #include <rainy/core/platform.hpp>
 #include <rainy/core/type_traits/decay.hpp>
-#include <rainy/core/type_traits/implements.hpp>
+#include <rainy/core/type_traits/trait_primitives.hpp>
 #include <rainy/core/type_traits/primary_types.hpp>
 #include <rainy/core/type_traits/type_relations.hpp>
 #include <rainy/core/type_traits/underlying_type.hpp>

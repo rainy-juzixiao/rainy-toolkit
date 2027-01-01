@@ -17,7 +17,7 @@
 #define RAINY_CORE_CONTAINER_COMPRESSED_PAIR_HPP
 #include <rainy/core/container/tuple.hpp>
 #include <rainy/core/platform.hpp>
-#include <rainy/core/type_traits/implements.hpp>
+#include <rainy/core/type_traits/trait_primitives.hpp>
 
 namespace rainy::core::container {
     using rainy::container::piecewise_construct;

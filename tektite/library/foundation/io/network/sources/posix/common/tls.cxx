@@ -49,6 +49,7 @@ namespace rainy::foundation::io::net::implements {
             SSL_load_error_strings();
             OpenSSL_add_all_algorithms();
         }
+
         ~openssl_global_guard() {
             ERR_free_strings();
             EVP_cleanup();

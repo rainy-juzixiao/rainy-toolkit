@@ -41,9 +41,7 @@ namespace rainy::foundation::collections::implements {
      */
     template <typename NodePtr, typename PublicValue, bool IsMap>
     class dense_local_iterator {
-        template <typename, typename, bool>
-        friend class dense_local_iterator;
-
+    private:
         using bare_node = typename std::remove_pointer<NodePtr>::type;
         static constexpr bool is_const_node = type_traits::properties::is_const_v<bare_node>;
 
@@ -102,6 +100,9 @@ namespace rainy::foundation::collections::implements {
         }
 
     private:
+        template <typename, typename, bool>
+        friend class dense_local_iterator;
+
         static constexpr size_type npos = static_cast<size_type>(-1);
 
         node_ptr base_;

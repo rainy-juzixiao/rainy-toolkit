@@ -50,9 +50,9 @@ namespace {
         }
     };
 
-    template <typename T, bool Pocma = false, bool Pocs = false>
+    template <typename Ty, bool Pocma = false, bool Pocs = false>
     struct test_allocator {
-        using value_type = T;
+        using value_type = Ty;
         using propagate_on_container_move_assignment = std::integral_constant<bool, Pocma>;
         using propagate_on_container_swap = std::integral_constant<bool, Pocs>;
         using is_always_equal = std::false_type;
@@ -64,39 +64,41 @@ namespace {
         explicit test_allocator(int identifier) : id(identifier) {
         }
 
-        template <typename U>
-        test_allocator(const test_allocator<U, Pocma, Pocs> &other) : id(other.id) {
+        template <typename Other>
+        test_allocator(const test_allocator<Other, Pocma, Pocs> &other) : id(other.id) {
         }
 
-        T *allocate(const std::size_t count) {
-            auto *ptr = static_cast<T *>(::operator new(count * sizeof(T)));
+        rain_fn allocate(const std::size_t count) -> Ty * {
+            auto *ptr = static_cast<Ty *>(::operator new(count * sizeof(Ty)));
             allocation_registry::record(ptr, id);
             return ptr;
         }
 
-        void deallocate(T *ptr, std::size_t) {
+        rain_fn deallocate(Ty *ptr, std::size_t) -> void {
             allocation_registry::release(ptr, id);
             ::operator delete(ptr);
         }
 
-        template <typename U, typename... Args>
-        void construct(U *ptr, Args &&...args) {
-            ::new (static_cast<void *>(ptr)) U(std::forward<Args>(args)...);
+        template <typename Other, typename... Args>
+        rain_fn construct(Other *ptr, Args &&...args) -> void {
+            ::new (static_cast<void *>(ptr)) Other(std::forward<Args>(args)...);
         }
 
-        template <typename U>
+        template <typename Other>
         struct rebind {
-            using other = test_allocator<U, Pocma, Pocs>;
+            using other = test_allocator<Other, Pocma, Pocs>;
         };
     };
 
-    template <typename T, bool Pocma, bool Pocs>
-    bool operator==(const test_allocator<T, Pocma, Pocs> &left, const test_allocator<T, Pocma, Pocs> &right) noexcept {
+    template <typename Ty, bool Pocma, bool Pocs>
+    rain_fn operator==(const test_allocator<Ty, Pocma, Pocs> &left, const test_allocator<Ty, Pocma, Pocs> &right) noexcept
+        -> bool {
         return left.id == right.id;
     }
 
-    template <typename T, bool Pocma, bool Pocs>
-    bool operator!=(const test_allocator<T, Pocma, Pocs> &left, const test_allocator<T, Pocma, Pocs> &right) noexcept {
+    template <typename Ty, bool Pocma, bool Pocs>
+    rain_fn operator!=(const test_allocator<Ty, Pocma, Pocs> &left, const test_allocator<Ty, Pocma, Pocs> &right) noexcept
+        -> bool {
         return !(left == right);
     }
 }

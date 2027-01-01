@@ -38,9 +38,7 @@ namespace rainy::foundation::collections::implements {
      */
     template <typename BufferPtr, typename Value>
     class ring_iterator {
-        template <typename, typename>
-        friend class ring_iterator;
-
+    private:
         using bare = typename std::remove_pointer<BufferPtr>::type;
         static constexpr bool is_const = type_traits::properties::is_const_v<bare>;
 
@@ -146,6 +144,9 @@ namespace rainy::foundation::collections::implements {
         }
 
     private:
+        template <typename, typename>
+        friend class ring_iterator;
+
         RAINY_NODISCARD RAINY_CONSTEXPR20 std::size_t physical() const noexcept {
             return capacity_ == 0 ? 0 : (head_ + pos_) % capacity_;
         }

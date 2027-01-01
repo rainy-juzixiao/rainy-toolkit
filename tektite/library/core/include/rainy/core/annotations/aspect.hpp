@@ -38,35 +38,35 @@ namespace rainy::annotations::aspect {
     template <typename Ty, typename... Aspects>
     using decorated_t = typename decorated<Ty, Aspects...>::type;
 
-    template <template <typename> class Wrapper>
+    template <template <typename> typename Wrapper>
     struct with {
-        template <typename T>
+        template <typename Ty>
         struct apply {
-            using type = Wrapper<T>;
+            using type = Wrapper<Ty>;
         };
     };
 
-    template <template <typename> class Wrapper, template <typename> class Condition>
+    template <template <typename> typename Wrapper, template <typename> typename Condition>
     struct with_conditional {
-        template <typename T>
+        template <typename Ty>
         struct apply {
-            using type = type_traits::other_trans::conditional_t<Condition<T>::value, Wrapper<T>, T>;
+            using type = type_traits::other_trans::conditional_t<Condition<Ty>::value, Wrapper<Ty>, Ty>;
         };
     };
 
-    template <template <typename, auto... Args> class Wrapper, auto... Args>
+    template <template <typename, auto... Args> typename Wrapper, auto... Args>
     struct with_param {
-        template <typename T>
+        template <typename Ty>
         struct apply {
-            using type = Wrapper<T, Args...>;
+            using type = Wrapper<Ty, Args...>;
         };
     };
 
     template <typename... Aspects>
     struct compose {
-        template <typename T>
+        template <typename Ty>
         struct apply {
-            using type = decorated_t<T, Aspects...>;
+            using type = decorated_t<Ty, Aspects...>;
         };
     };
 }

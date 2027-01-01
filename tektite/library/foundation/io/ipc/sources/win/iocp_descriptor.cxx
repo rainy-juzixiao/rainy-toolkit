@@ -301,9 +301,11 @@ namespace rainy::foundation::io::ipc::stream::implements {
         bool wants_read() const noexcept override {
             return wants_read_;
         }
+
         bool wants_write() const noexcept override {
             return wants_write_;
         }
+
         void reset_operation() noexcept override {
             wants_read_ = false;
             wants_write_ = false;
@@ -506,6 +508,7 @@ namespace rainy::foundation::io::ipc::stream::implements {
         bool wants_read() const noexcept override {
             return wants_read_;
         }
+
         bool wants_write() const noexcept override {
             return wants_write_;
         }
@@ -538,6 +541,7 @@ namespace rainy::foundation::io::ipc::stream::implements {
         std::error_code close() noexcept override {
             return {};
         }
+
         std::error_code cancel() noexcept override {
             return {};
         }
@@ -587,9 +591,11 @@ namespace rainy::foundation::io::ipc::stream::implements {
         bool wants_read() const noexcept override {
             return false;
         }
+
         bool wants_write() const noexcept override {
             return false;
         }
+
         void reset_operation() noexcept override {
         }
 

@@ -103,6 +103,7 @@ namespace rainy::foundation::collections::concurrency {
             reference operator*() const {
                 return node_ptr->value;
             }
+
             pointer operator->() const {
                 return &node_ptr->value;
             }
@@ -123,6 +124,7 @@ namespace rainy::foundation::collections::concurrency {
             bool operator==(const const_iterator &other) const {
                 return node_ptr == other.node_ptr;
             }
+
             bool operator!=(const const_iterator &other) const {
                 return node_ptr != other.node_ptr;
             }
@@ -142,12 +144,14 @@ namespace rainy::foundation::collections::concurrency {
 
             iterator() : node_ptr(nullptr) {
             }
+
             explicit iterator(node *ptr) : node_ptr(ptr) {
             }
 
             reference operator*() const {
                 return node_ptr->value;
             }
+
             pointer operator->() const {
                 return &node_ptr->value;
             }
@@ -168,6 +172,7 @@ namespace rainy::foundation::collections::concurrency {
             bool operator==(const iterator &other) const {
                 return node_ptr == other.node_ptr;
             }
+
             bool operator!=(const iterator &other) const {
                 return node_ptr != other.node_ptr;
             }

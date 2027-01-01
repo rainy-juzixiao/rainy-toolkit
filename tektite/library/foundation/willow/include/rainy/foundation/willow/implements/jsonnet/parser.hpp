@@ -47,6 +47,7 @@ namespace rainy::foundation::willow::jsonnet::implements {
                 }
                 ++counter_;
             }
+
             ~depth_guard() {
                 --counter_;
             }
@@ -94,7 +95,7 @@ namespace rainy::foundation::willow::jsonnet::implements {
             advance();
         }
 
-        [[noreturn]] void fail(const char *const message) const {
+        RAINY_NORETURN rain_fn fail(const char *const message) const -> void {
             exceptions::willow::jsonnet::throw_jsonnet_parse_error(message);
         }
 

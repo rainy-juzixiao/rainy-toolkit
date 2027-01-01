@@ -326,12 +326,15 @@ namespace rainy::foundation::io::net::ip {
         }
         return false;
     }
+
     constexpr bool operator>(const address_v6 &left, const address_v6 &right) noexcept {
         return right < left;
     }
+
     constexpr bool operator<=(const address_v6 &left, const address_v6 &right) noexcept {
         return !(right < left);
     }
+
     constexpr bool operator>=(const address_v6 &left, const address_v6 &right) noexcept {
         return !(left < right);
     }
@@ -437,9 +440,11 @@ namespace rainy::foundation::io::net::ip {
     constexpr bool operator>(const address &right, const address &b) noexcept {
         return b < right;
     }
+
     constexpr bool operator<=(const address &right, const address &b) noexcept {
         return !(b < right);
     }
+
     constexpr bool operator>=(const address &right, const address &b) noexcept {
         return !(right < b);
     }
@@ -490,18 +495,21 @@ namespace rainy::foundation::io::net::ip {
     RAINY_TOOLKIT_API address_v6 make_address_v6(text::string_view sv);
     RAINY_TOOLKIT_API address_v6 make_address_v6(text::string_view sv, std::error_code &) noexcept;
 
-    template <class CharType, class Traits>
-    std::basic_ostream<CharType, Traits> &operator<<(std::basic_ostream<CharType, Traits> &os, const address &right) {
+    template <typename CharType, typename Traits>
+    rain_fn operator<<(std::basic_ostream<CharType, Traits> &os, const address &right)
+        -> std::basic_ostream<CharType, Traits> & {
         return os << right.to_string().c_str();
     }
 
-    template <class CharType, class Traits>
-    std::basic_ostream<CharType, Traits> &operator<<(std::basic_ostream<CharType, Traits> &os, const address_v4 &right) {
+    template <typename CharType, typename Traits>
+    rain_fn operator<<(std::basic_ostream<CharType, Traits> &os, const address_v4 &right)
+        -> std::basic_ostream<CharType, Traits> & {
         return os << right.to_string().c_str();
     }
 
-    template <class CharType, class Traits>
-    std::basic_ostream<CharType, Traits> &operator<<(std::basic_ostream<CharType, Traits> &os, const address_v6 &right) {
+    template <typename CharType, typename Traits>
+    rain_fn operator<<(std::basic_ostream<CharType, Traits> &os, const address_v6 &right)
+        -> std::basic_ostream<CharType, Traits> & {
         return os << right.to_string().c_str();
     }
 }
@@ -522,6 +530,7 @@ namespace rainy::foundation::io::net::ip {
         reference operator*() const noexcept {
             return address_;
         }
+
         pointer operator->() const noexcept {
             return &address_;
         }
@@ -551,6 +560,7 @@ namespace rainy::foundation::io::net::ip {
         friend bool operator==(const basic_address_iterator &x, const basic_address_iterator &y) noexcept {
             return *x == *y;
         }
+
         friend bool operator!=(const basic_address_iterator &x, const basic_address_iterator &y) noexcept {
             return !(x == y);
         }
@@ -562,6 +572,7 @@ namespace rainy::foundation::io::net::ip {
         static void increment(address_v4 &a) noexcept {
             a = address_v4{a.to_uint() + 1u};
         }
+
         static void decrement(address_v4 &a) noexcept {
             a = address_v4{a.to_uint() - 1u};
         }
@@ -576,6 +587,7 @@ namespace rainy::foundation::io::net::ip {
             }
             a = address_v6{bytes, a.scope_id()};
         }
+
         static void decrement(address_v6 &a) noexcept {
             auto bytes = a.to_bytes();
             for (int i = 15; i >= 0; --i) {
@@ -603,6 +615,7 @@ namespace rainy::foundation::io::net::ip {
         iterator begin() const noexcept {
             return begin_;
         }
+
         iterator end() const noexcept {
             return end_;
         }

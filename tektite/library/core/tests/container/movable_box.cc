@@ -60,7 +60,9 @@ namespace testing {
     struct move_only {
         int value;
         explicit move_only(int v) : value(v) {}
+
         move_only(move_only &&other) noexcept : value(other.value) {}
+
         move_only &operator=(move_only &&other) noexcept {
             value = other.value;
             return *this;

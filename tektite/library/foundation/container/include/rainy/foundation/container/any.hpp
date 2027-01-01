@@ -111,15 +111,15 @@ namespace rainy::foundation::container {
             move_from(right);
         }
 
-        template <typename T>
-        basic_any(wrap_any_tag, T &&value) { // NOLINT
-            if constexpr (type_traits::type_relations::is_any_of_v<type_traits::other_trans::decay_t<T>, basic_any>) {
+        template <typename Ty>
+        basic_any(wrap_any_tag, Ty &&value) { // NOLINT
+            if constexpr (type_traits::type_relations::is_any_of_v<type_traits::other_trans::decay_t<Ty>, basic_any>) {
                 if (!value.has_value()) {
                     set_default_state();
                     return;
                 }
             }
-            emplace_<basic_any>(utility::forward<T>(value));
+            emplace_<basic_any>(utility::forward<Ty>(value));
         }
 
         template <typename ValueType,

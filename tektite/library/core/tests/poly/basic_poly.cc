@@ -48,7 +48,7 @@ struct test_concept_draw {
         using Base::invoke;
     };
 
-    template <typename T>
+    template <typename Ty>
     struct impl;
 };
 
@@ -144,7 +144,7 @@ struct test_concept_draw2 {
         using Base::invoke;
     };
 
-    template <typename T>
+    template <typename Ty>
     struct impl;
 };
 

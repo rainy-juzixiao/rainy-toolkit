@@ -37,33 +37,43 @@ namespace rainy::foundation::collections::concurrency {
         public:
             explicit read_guard(const list &owner) : lock_(owner.mutex_), values_(owner.values_) {
             }
+
             const_iterator begin() const noexcept {
                 return values_.begin();
             }
+
             const_iterator end() const noexcept {
                 return values_.end();
             }
+
             const_iterator cbegin() const noexcept {
                 return values_.cbegin();
             }
+
             const_iterator cend() const noexcept {
                 return values_.cend();
             }
+
             auto rbegin() const noexcept {
                 return values_.rbegin();
             }
+
             auto rend() const noexcept {
                 return values_.rend();
             }
+
             auto crbegin() const noexcept {
                 return values_.crbegin();
             }
+
             auto crend() const noexcept {
                 return values_.crend();
             }
+
             const container_type *operator->() const noexcept {
                 return &values_;
             }
+
             const container_type &operator*() const noexcept {
                 return values_;
             }
@@ -80,27 +90,35 @@ namespace rainy::foundation::collections::concurrency {
         public:
             explicit write_guard(list &owner) : lock_(owner.mutex_), values_(owner.values_) {
             }
+
             iterator begin() noexcept {
                 return values_.begin();
             }
+
             iterator end() noexcept {
                 return values_.end();
             }
+
             const_iterator cbegin() const noexcept {
                 return values_.cbegin();
             }
+
             const_iterator cend() const noexcept {
                 return values_.cend();
             }
+
             auto rbegin() noexcept {
                 return values_.rbegin();
             }
+
             auto rend() noexcept {
                 return values_.rend();
             }
+
             auto crbegin() const noexcept {
                 return values_.crbegin();
             }
+
             auto crend() const noexcept {
                 return values_.crend();
             }
@@ -116,9 +134,11 @@ namespace rainy::foundation::collections::concurrency {
                     values_.insert(position, value);
                 }
             }
+
             container_type *operator->() noexcept {
                 return &values_;
             }
+
             container_type &operator*() noexcept {
                 return values_;
             }
@@ -298,6 +318,7 @@ namespace rainy::foundation::collections::concurrency {
         void push_front(const value_type &value) {
             emplace_front(value);
         }
+
         void push_front(value_type &&value) {
             emplace_front(utility::move(value));
         }
@@ -309,6 +330,7 @@ namespace rainy::foundation::collections::concurrency {
         void push_back(const value_type &value) {
             emplace_back(value);
         }
+
         void push_back(value_type &&value) {
             emplace_back(utility::move(value));
         }

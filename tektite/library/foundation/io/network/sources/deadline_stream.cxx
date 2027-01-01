@@ -525,6 +525,7 @@ namespace rainy::foundation::io::net::implements {
             const char *name() const noexcept override {
                 return "rainy.io.network.transport";
             }
+
             std::string message(int) const override {
                 return "TLS failure";
             }

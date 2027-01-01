@@ -602,8 +602,11 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
             explicit null_mq_impl(executor_type) noexcept {}
 
             bool is_open() const noexcept override { return true; }
+
             std::error_code close() noexcept override { return {}; }
+
             std::error_code cancel() noexcept override { return {}; }
+
             native_handle_type native_handle() const noexcept override {
                 return reinterpret_cast<native_handle_type>(INVALID_HANDLE_VALUE);
             }
@@ -657,7 +660,9 @@ namespace rainy::foundation::io::ipc::message_queue::implements {
             }
 
             std::size_t max_messages() const noexcept override { return 0; }
+
             std::size_t max_message_size() const noexcept override { return 0; }
+
             std::size_t current_messages() const noexcept override { return 0; }
         };
         return core::memory::make_nebula<null_mq_impl>(executor);

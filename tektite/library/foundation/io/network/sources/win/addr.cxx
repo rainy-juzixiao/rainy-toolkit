@@ -30,6 +30,7 @@ namespace rainy::foundation::io::net::ip::implements {
         winsock_initializer() noexcept {
             result = ::WSAStartup(MAKEWORD(2, 2), &data);
         }
+
         ~winsock_initializer() noexcept {
             if (result == 0) {
                 ::WSACleanup();

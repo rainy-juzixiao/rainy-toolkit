@@ -55,6 +55,7 @@ namespace rainy::foundation::willow::json5::implements {
                 }
                 ++counter_;
             }
+
             ~depth_guard() {
                 --counter_;
             }

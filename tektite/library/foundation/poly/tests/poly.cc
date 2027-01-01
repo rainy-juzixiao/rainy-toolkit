@@ -33,6 +33,7 @@ namespace testing {
         std::string get_name() {
             return "widget";
         }
+
         int get_value() {
             return 10;
         }
@@ -42,6 +43,7 @@ namespace testing {
         std::string get_name() {
             return "gadget";
         }
+
         int get_value() {
             return 20;
         }
@@ -55,7 +57,7 @@ namespace testing {
             return "unique";
         }
     };
-} // namespace testing
+}
 
 TEST_CASE("viewbox dispatches through conventions", "[foundation][poly]") {
     fpoly::viewbox<name_and_value> poly;

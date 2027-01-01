@@ -40,14 +40,14 @@ namespace rainy::foundation::io::implements {
         func_type func_;
     };
 
-    template <typename Function, typename Alloc>
+    template <typename Fx, typename Alloc>
     class executor_function : public executor_function_base {
     public:
         NET_TS_DEFINE_TAGGED_HANDLER_ALLOCATOR_PTR(core::concurrency::implements::thread_info_base::executor_function_tag,
                                                    executor_function);
 
-        template <typename F>
-        executor_function(F &&f, const Alloc &allocator) :
+        template <typename Fx1>
+        executor_function(Fx1 &&f, const Alloc &allocator) :
             executor_function_base(&executor_function::do_complete), function_(utility::move(f)), allocator_(allocator) {
         }
 
@@ -55,7 +55,7 @@ namespace rainy::foundation::io::implements {
             executor_function *o(static_cast<executor_function *>(base));
             Alloc allocator(o->allocator_);
             ptr p = {utility::addressof(allocator), o, o};
-            Function function(utility::move(o->function_));
+            Fx function(utility::move(o->function_));
             p.reset();
             if (call) {
                 function();
@@ -63,7 +63,7 @@ namespace rainy::foundation::io::implements {
         }
 
     private:
-        Function function_;
+        Fx function_;
         Alloc allocator_;
     };
 }

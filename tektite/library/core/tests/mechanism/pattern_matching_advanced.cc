@@ -99,7 +99,7 @@ namespace {
     }
     static_assert(constexpr_match(42) == 1);
     static_assert(constexpr_match(7) == 0);
-} // namespace
+}
 
 TEST_CASE("pattern_matching works in constant evaluation", "[pattern_matching][advanced][constexpr]") {
     STATIC_REQUIRE(constexpr_match(42) == 1);

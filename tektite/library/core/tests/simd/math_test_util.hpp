@@ -112,24 +112,24 @@ namespace rainy::simd_tests {
         return a == b;
     }
 
-    template <typename R, typename V, typename F>
-    void check_lanes(const R &result, const V &input, F expected) {
+    template <typename R, typename V, typename Fx>
+    rain_fn check_lanes(const R &result, const V &input, Fx expected) -> void {
         for (rc::simd_size_type i = 0; i < V::size(); ++i) {
             INFO("lane " << i);
             CHECK(lane_equal(result[i], expected(input[i])));
         }
     }
 
-    template <typename R, typename A, typename B, typename F>
-    void check_lanes2(const R &result, const A &first, const B &second, F expected) {
+    template <typename R, typename A, typename B, typename Fx>
+    rain_fn check_lanes2(const R &result, const A &first, const B &second, Fx expected) -> void {
         for (rc::simd_size_type i = 0; i < A::size(); ++i) {
             INFO("lane " << i);
             CHECK(lane_equal(result[i], expected(first[i], second[i])));
         }
     }
 
-    template <typename R, typename A, typename B, typename C, typename F>
-    void check_lanes3(const R &result, const A &first, const B &second, const C &third, F expected) {
+    template <typename R, typename A, typename B, typename C, typename Fx>
+    rain_fn check_lanes3(const R &result, const A &first, const B &second, const C &third, Fx expected) -> void {
         for (rc::simd_size_type i = 0; i < A::size(); ++i) {
             INFO("lane " << i);
             CHECK(lane_equal(result[i], expected(first[i], second[i], third[i])));

@@ -518,6 +518,7 @@ namespace rainy::core::layer::implements {
         explicit platform_lock_guard(platform_lock &target) noexcept : target(target) {
             target.acquire();
         }
+
         ~platform_lock_guard() noexcept {
             target.release();
         }

@@ -45,6 +45,7 @@ namespace rainy::foundation::collections {
     template <typename Key, typename Mapped, typename Hash = utility::hash<Key>, typename KeyEqual = functional::equal<Key>,
               typename Allocator = core::memory::allocator<core::container::pair<const Key, Mapped>>>
     class dense_map : public implements::dense_table<erase_policy::backshift, true, Key, Mapped, Hash, KeyEqual, Allocator> {
+    private:
         using base = implements::dense_table<erase_policy::backshift, true, Key, Mapped, Hash, KeyEqual, Allocator>;
 
     public:

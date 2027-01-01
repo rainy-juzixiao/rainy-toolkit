@@ -83,6 +83,7 @@ namespace rainy::foundation::collections {
 
             list_iterator() : node_ptr(nullptr) {
             }
+
             explicit list_iterator(node_pointer ptr) : node_ptr(ptr) {
             }
 

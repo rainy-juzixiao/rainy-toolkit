@@ -32,21 +32,19 @@ namespace rainy::foundation::collections {
      * \lang english
      * @brief A fixed-capacity circular buffer.
      *
-     * @tparam T The element type.
+     * @tparam Ty The element type.
      * @tparam Allocator The allocator type.
      * @tparam Policy The overflow policy.
      *
      * \lang simp-chinese
      * @brief 定长环形缓冲。
      *
-     * @tparam T 元素类型。
+     * @tparam Ty 元素类型。
      * @tparam Allocator 分配器类型。
      * @tparam Policy 溢出策略。
      */
-    template <typename T, typename Allocator = core::memory::allocator<T>, overflow_policy Policy = overflow_policy::throw_on_full>
+    template <typename Ty, typename Allocator = core::memory::allocator<Ty>, overflow_policy Policy = overflow_policy::throw_on_full>
     class ring_buffer {
-        using traits = core::memory::allocator_traits<Allocator>;
-
     public:
         /**
          * \lang english
@@ -55,7 +53,7 @@ namespace rainy::foundation::collections {
          * \lang simp-chinese
          * @brief 元素类型。
          */
-        using value_type = T;
+        using value_type = Ty;
 
         /**
          * \lang english
@@ -579,16 +577,16 @@ namespace rainy::foundation::collections {
          * \lang english
          * @brief Constructs an element in place at the back of the buffer.
          *
-         * @tparam Args The types of the arguments forwarded to the constructor of T
-         * @param args The arguments forwarded to the constructor of T
+         * @tparam Args The types of the arguments forwarded to the constructor of Ty
+         * @param args The arguments forwarded to the constructor of Ty
          * @return A reference to the constructed element
          * @throws core::exceptions::logic::length_error If the buffer is full under the throw_on_full policy, or the capacity is zero
          *
          * \lang simp-chinese
          * @brief 在缓冲尾部就地构造元素。
          *
-         * @tparam Args 转发给 T 构造函数的实参类型
-         * @param args 转发给 T 构造函数的实参
+         * @tparam Args 转发给 Ty 构造函数的实参类型
+         * @param args 转发给 Ty 构造函数的实参
          * @return 被构造元素的引用
          * @throws core::exceptions::logic::length_error 若缓冲已满且策略为 throw_on_full，或容量为零
          */
@@ -605,16 +603,16 @@ namespace rainy::foundation::collections {
          * \lang english
          * @brief Constructs an element in place at the front of the buffer.
          *
-         * @tparam Args The types of the arguments forwarded to the constructor of T
-         * @param args The arguments forwarded to the constructor of T
+         * @tparam Args The types of the arguments forwarded to the constructor of Ty
+         * @param args The arguments forwarded to the constructor of Ty
          * @return A reference to the constructed element
          * @throws core::exceptions::logic::length_error If the buffer is full under the throw_on_full policy, or the capacity is zero
          *
          * \lang simp-chinese
          * @brief 在缓冲头部就地构造元素。
          *
-         * @tparam Args 转发给 T 构造函数的实参类型
-         * @param args 转发给 T 构造函数的实参
+         * @tparam Args 转发给 Ty 构造函数的实参类型
+         * @param args 转发给 Ty 构造函数的实参
          * @return 被构造元素的引用
          * @throws core::exceptions::logic::length_error 若缓冲已满且策略为 throw_on_full，或容量为零
          */
@@ -979,6 +977,8 @@ namespace rainy::foundation::collections {
         }
 
     private:
+        using traits = core::memory::allocator_traits<Allocator>;
+
         void destroy_all() noexcept {
             if (data_ == nullptr) {
                 return;
@@ -1060,17 +1060,17 @@ namespace rainy::foundation::collections {
      * \lang english
      * @brief A ring_buffer that overwrites the oldest element when it is full.
      *
-     * @tparam T The element type.
+     * @tparam Ty The element type.
      * @tparam Allocator The allocator type.
      *
      * \lang simp-chinese
      * @brief 满载时覆盖最旧元素的 ring_buffer。
      *
-     * @tparam T 元素类型。
+     * @tparam Ty 元素类型。
      * @tparam Allocator 分配器类型。
      */
-    template <typename T, typename Allocator = core::memory::allocator<T>>
-    using circular_buffer = ring_buffer<T, Allocator, overflow_policy::overwrite_oldest>;
+    template <typename Ty, typename Allocator = core::memory::allocator<Ty>>
+    using circular_buffer = ring_buffer<Ty, Allocator, overflow_policy::overwrite_oldest>;
 
     /**
      * \lang english
@@ -1085,8 +1085,8 @@ namespace rainy::foundation::collections {
      * @param left 第一个缓冲
      * @param right 第二个缓冲
      */
-    template <typename T, typename Allocator, overflow_policy Policy>
-    void swap(ring_buffer<T, Allocator, Policy> &left, ring_buffer<T, Allocator, Policy> &right) noexcept(noexcept(left.swap(right))) {
+    template <typename Ty, typename Allocator, overflow_policy Policy>
+    rain_fn swap(ring_buffer<Ty, Allocator, Policy> &left, ring_buffer<Ty, Allocator, Policy> &right) noexcept(noexcept(left.swap(right))) -> void {
         left.swap(right);
     }
 }

@@ -43,28 +43,35 @@ struct NonTrivial {
     explicit NonTrivial(int v = 0) : value(v) {
         ++construct_count;
     }
+
     ~NonTrivial() {
         ++destruct_count;
     }
+
     NonTrivial(const NonTrivial &o) : value(o.value) {
         ++copy_count;
     }
+
     NonTrivial(NonTrivial &&o) noexcept : value(o.value) {
         o.value = -1;
         ++move_count;
     }
+
     NonTrivial &operator=(const NonTrivial &o) {
         value = o.value;
         return *this;
     }
+
     NonTrivial &operator=(NonTrivial &&o) noexcept {
         value = o.value;
         o.value = -1;
         return *this;
     }
+
     bool operator==(const NonTrivial &o) const {
         return value == o.value;
     }
+
     bool operator<(const NonTrivial &o) const {
         return value < o.value;
     }
@@ -88,6 +95,7 @@ struct ThrowOnCopy {
     bool operator==(const ThrowOnCopy &o) const {
         return value == o.value;
     }
+
     bool operator<(const ThrowOnCopy &o) const {
         return value < o.value;
     }
@@ -107,6 +115,7 @@ struct MoveOnly {
         o.value = -1;
         return *this;
     }
+
     bool operator==(const MoveOnly &o) const {
         return value == o.value;
     }
@@ -116,6 +125,7 @@ struct InitListConstructible {
     std::vector<int> data;
     InitListConstructible(std::initializer_list<int> il) : data(il) {
     }
+
     InitListConstructible(std::initializer_list<int> il, int ex) : data(il) {
         data.push_back(ex);
     }
@@ -124,9 +134,11 @@ struct InitListConstructible {
 constexpr int constexpr_get_int(variant<int, double> v) {
     return get<int>(v);
 }
+
 constexpr bool constexpr_holds_int(variant<int, double> v) {
     return holds_alternative<int>(v);
 }
+
 constexpr std::size_t constexpr_index(variant<int, double> v) {
     return v.index();
 }

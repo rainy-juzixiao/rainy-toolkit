@@ -17,26 +17,26 @@
 #include <rainy/core/annotations/aspect.hpp>
 
 namespace {
-    template <typename T>
+    template <typename Ty>
     struct boxed {
-        T value;
+        Ty value;
     };
 
-    template <typename T>
+    template <typename Ty>
     struct counted {
-        T value;
+        Ty value;
         static inline int instances = 0;
     };
 
-    template <typename T>
+    template <typename Ty>
     struct always_true : rainy::type_traits::helper::true_type {};
 
-    template <typename T>
+    template <typename Ty>
     struct always_false : rainy::type_traits::helper::false_type {};
 
-    template <typename T, int N>
+    template <typename Ty, int N>
     struct sized {
-        T value;
+        Ty value;
     };
 }
 

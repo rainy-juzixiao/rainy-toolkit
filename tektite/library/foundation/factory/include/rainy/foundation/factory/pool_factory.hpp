@@ -22,75 +22,77 @@ namespace rainy::foundation::fact {
     template <typename Prod, template <typename Key, typename Mapped, typename...> typename Map, typename ProdKey,
               template <typename FactoryStorageType> typename Alloc>
     class pool_factory;
+}
 
-    namespace implements {
-        template <typename Factory>
-        class pool_lease {
-        public:
-            using product = typename Factory::product;
-            using product_key = typename Factory::product_key;
+namespace rainy::foundation::fact::implements {
+    template <typename Factory>
+    class pool_lease {
+    public:
+        using product = typename Factory::product;
+        using product_key = typename Factory::product_key;
 
-            pool_lease() noexcept = default;
+        pool_lease() noexcept = default;
 
-            pool_lease(Factory *owner, const product_key &id, product *instance) :
-                owner_{owner}, id_{id}, instance_{instance} {
-            }
+        pool_lease(Factory *owner, const product_key &id, product *instance) : owner_{owner}, id_{id}, instance_{instance} {
+        }
 
-            pool_lease(pool_lease &&right) noexcept :
-                owner_{right.owner_}, id_{utility::move(right.id_)}, instance_{right.instance_} {
+        pool_lease(pool_lease &&right) noexcept :
+            owner_{right.owner_}, id_{utility::move(right.id_)}, instance_{right.instance_} {
+            right.owner_ = nullptr;
+            right.instance_ = nullptr;
+        }
+
+        rain_fn operator=(pool_lease &&right) noexcept -> pool_lease & {
+            if (this != &right) {
+                release();
+                owner_ = right.owner_;
+                id_ = utility::move(right.id_);
+                instance_ = right.instance_;
                 right.owner_ = nullptr;
                 right.instance_ = nullptr;
             }
+            return *this;
+        }
 
-            pool_lease &operator=(pool_lease &&right) noexcept {
-                if (this != &right) {
-                    release();
-                    owner_ = right.owner_;
-                    id_ = utility::move(right.id_);
-                    instance_ = right.instance_;
-                    right.owner_ = nullptr;
-                    right.instance_ = nullptr;
-                }
-                return *this;
+        ~pool_lease() {
+            release();
+        }
+
+        RAINY_NODISCARD rain_fn get() const noexcept -> product * {
+            return instance_;
+        }
+
+        RAINY_NODISCARD rain_fn operator->() const noexcept -> product * {
+            return instance_;
+        }
+
+        RAINY_NODISCARD rain_fn operator*() const noexcept -> product & {
+            return *instance_;
+        }
+
+        RAINY_NODISCARD explicit operator bool() const noexcept {
+            return instance_ != nullptr;
+        }
+
+        rain_fn release() noexcept -> void {
+            if (instance_) {
+                owner_->recycle(id_, instance_);
+                owner_ = nullptr;
+                instance_ = nullptr;
             }
+        }
 
-            ~pool_lease() {
-                release();
-            }
+        pool_lease(const pool_lease &) = delete;
+        rain_fn operator=(const pool_lease &) -> pool_lease & = delete;
 
-            RAINY_NODISCARD product *get() const noexcept {
-                return instance_;
-            }
+    private:
+        Factory *owner_ = nullptr;
+        product_key id_;
+        product *instance_ = nullptr;
+    };
+}
 
-            RAINY_NODISCARD product *operator->() const noexcept {
-                return instance_;
-            }
-
-            RAINY_NODISCARD product &operator*() const noexcept {
-                return *instance_;
-            }
-
-            RAINY_NODISCARD explicit operator bool() const noexcept {
-                return instance_ != nullptr;
-            }
-
-            void release() noexcept {
-                if (instance_) {
-                    owner_->recycle(id_, instance_);
-                    owner_ = nullptr;
-                    instance_ = nullptr;
-                }
-            }
-
-            pool_lease(const pool_lease &) = delete;
-            pool_lease &operator=(const pool_lease &) = delete;
-
-        private:
-            Factory *owner_ = nullptr;
-            product_key id_;
-            product *instance_ = nullptr;
-        };
-    }
+namespace rainy::foundation::fact {
 
     /**
      * \lang english
@@ -123,6 +125,7 @@ namespace rainy::foundation::fact {
               typename ProdKey = core::text::hashed_string,
               template <typename FactoryStorageType> typename Alloc = core::memory::allocator>
     class pool_factory {
+    private:
         using creater = functional::delegate<Prod *()>;
         using value_type = typename Map<ProdKey, creater>::value_type;
         using allocator_type = Alloc<value_type>;
@@ -141,16 +144,16 @@ namespace rainy::foundation::fact {
         }
 
         pool_factory(const pool_factory &) = delete;
-        pool_factory &operator=(const pool_factory &) = delete;
+        rain_fn operator=(const pool_factory &) -> pool_factory & = delete;
 
-        template <typename Producer>
-        pool_factory &emplace(const product_key &id, Producer &&producer) {
+        template <typename Fx>
+        rain_fn emplace(const product_key &id, Fx &&producer) -> pool_factory & {
             concurrency::lock_guard<concurrency::shared_mutex> lock{mtx_};
-            storage_.emplace(id, utility::forward<Producer>(producer));
+            storage_.emplace(id, utility::forward<Fx>(producer));
             return *this;
         }
 
-        bool contains(const product_key &id) const {
+        rain_fn contains(const product_key &id) const -> bool {
             concurrency::shared_lock<concurrency::shared_mutex> lock{mtx_};
             return storage_.find(id) != storage_.end();
         }
@@ -166,7 +169,7 @@ namespace rainy::foundation::fact {
          *
          * 若该键未注册创建器，则返回空租约。
          */
-        lease acquire(const product_key &id) {
+        rain_fn acquire(const product_key &id) -> lease {
             product *instance = nullptr;
             {
                 concurrency::lock_guard<concurrency::shared_mutex> lock{mtx_};
@@ -191,7 +194,7 @@ namespace rainy::foundation::fact {
          * \lang simp-chinese
          * @brief 指定键当前在池中空闲的实例数量。
          */
-        size_type pooled_size(const product_key &id) {
+        rain_fn pooled_size(const product_key &id) -> size_type {
             concurrency::lock_guard<concurrency::shared_mutex> lock{mtx_};
             const auto it = idle_pool_.find(id);
             return it == idle_pool_.end() ? size_type{0} : it->second.size();
@@ -204,7 +207,7 @@ namespace rainy::foundation::fact {
          * \lang simp-chinese
          * @brief 销毁指定键的所有空闲实例并释放内存。
          */
-        void shrink(const product_key &id) {
+        rain_fn shrink(const product_key &id) -> void {
             concurrency::lock_guard<concurrency::shared_mutex> lock{mtx_};
             const auto it = idle_pool_.find(id);
             if (it == idle_pool_.end()) {
@@ -216,7 +219,7 @@ namespace rainy::foundation::fact {
             idle_pool_.erase(it);
         }
 
-        void clear() {
+        rain_fn clear() -> void {
             concurrency::lock_guard<concurrency::shared_mutex> lock{mtx_};
             for (auto &entry : idle_pool_) {
                 for (product *instance : entry.second) {
@@ -230,7 +233,7 @@ namespace rainy::foundation::fact {
     private:
         friend lease;
 
-        void recycle(const product_key &id, product *instance) noexcept {
+        rain_fn recycle(const product_key &id, product *instance) noexcept -> void {
             concurrency::lock_guard<concurrency::shared_mutex> lock{mtx_};
             idle_pool_[id].push_back(instance);
         }
@@ -240,7 +243,7 @@ namespace rainy::foundation::fact {
             instance->reset();
         }
 
-        static void reset_if_available(...) noexcept {
+        static rain_fn reset_if_available(...) noexcept -> void {
         }
 
         map storage_;

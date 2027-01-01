@@ -39,7 +39,7 @@ namespace testing {
             return new product(3);
         }
     };
-} // namespace testing
+}
 
 template <>
 struct std::hash<rainy::core::text::hashed_string> {

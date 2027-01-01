@@ -26,6 +26,7 @@ namespace rainy::foundation::exceptions::io {
     public:
         service_already_exists(const char *message, const source &location) : logic_error(message, location) {
         }
+
         service_already_exists(const core::text::string &message, const source &location) : logic_error(message.data(), location) {
         }
     };
@@ -177,8 +178,8 @@ namespace rainy::foundation::io {
      *
      * 返回 true 当且仅当 Service::key_type 对应的 service 已存在于 ctx 中。
      */
-    template <class Service>
-    bool has_service(const execution_context &ctx) noexcept {
+    template <typename Service>
+    rain_fn has_service(const execution_context &ctx) noexcept -> bool {
         execution_context::service::key k = execution_context::make_key<Service>();
         return ctx.do_has_service(k);
     }

@@ -33,11 +33,11 @@ namespace rainy::foundation::concurrency {
         executor(executor &&) = default;
         executor &operator=(executor &&) = default;
 
-        template <typename F, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<F>>>
-        monad_future<R> submit_to(const std::size_t actor_id, F &&f) {
+        template <typename Fx, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<Fx>>>
+        rain_fn submit_to(const std::size_t actor_id, Fx &&f) -> monad_future<R> {
             auto state = std::make_shared<shared_state<R>>();
             auto *sched = get_scheduler();
-            auto fn = utility::forward<F>(f);
+            auto fn = utility::forward<Fx>(f);
 
             sched->submit_to(actor_id, [state, fn = utility::move(fn)]() mutable {
                 try {
@@ -55,11 +55,11 @@ namespace rainy::foundation::concurrency {
             return monad_future<R>(utility::move(state), sched);
         }
 
-        template <typename F, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<F>>>
-        monad_future<R> submit(F &&f) {
+        template <typename Fx, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<Fx>>>
+        rain_fn submit(Fx &&f) -> monad_future<R> {
             auto state = make_shared_state<R>();
             auto *sched = get_scheduler();
-            sched->submit([state, fn = utility::forward<F>(f)]() mutable {
+            sched->submit([state, fn = utility::forward<Fx>(f)]() mutable {
                 try {
                     if constexpr (type_traits::type_relations::is_void_v<R>) {
                         fn();
@@ -74,11 +74,11 @@ namespace rainy::foundation::concurrency {
             return monad_future<R>(utility::move(state), sched);
         }
 
-        template <typename F, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<F>>>
-        monad_future<R> submit_with_priority(const actor_priority priority, F &&f) {
+        template <typename Fx, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<Fx>>>
+        rain_fn submit_with_priority(const actor_priority priority, Fx &&f) -> monad_future<R> {
             auto state = make_shared_state<R>();
             auto *sched = get_scheduler();
-            auto fn = utility::forward<F>(f);
+            auto fn = utility::forward<Fx>(f);
             sched->submit(
                 [state, fn = utility::move(fn)]() mutable {
                     try {
@@ -96,19 +96,23 @@ namespace rainy::foundation::concurrency {
             return monad_future<R>(utility::move(state), sched);
         }
 
-        template <typename F, typename... Args, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<F>, type_traits::other_trans::decay_t<Args>...>>
-        monad_future<R> submit(F &&f, Args &&...args) {
-            return submit([fn = utility::forward<F>(f), tup = std::make_tuple(utility::forward<Args>(args)...)]() mutable -> R {
+        template <typename Fx, typename... Args,
+                  typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<Fx>,
+                                                                        type_traits::other_trans::decay_t<Args>...>>
+        rain_fn submit(Fx &&f, Args &&...args) -> monad_future<R> {
+            return submit([fn = utility::forward<Fx>(f), tup = std::make_tuple(utility::forward<Args>(args)...)]() mutable -> R {
                 return std::apply(utility::move(fn), utility::move(tup));
             });
         }
 
-        template <typename F, typename... Args, typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<F>, type_traits::other_trans::decay_t<Args>...>>
-        monad_future<R> submit_with_priority(const actor_priority priority, F &&f, Args &&...args) {
-            return submit_with_priority(priority,
-                          [fn = utility::forward<F>(f), tup = std::make_tuple(utility::forward<Args>(args)...)]() mutable -> R {
-                              return std::apply(utility::move(fn), utility::move(tup));
-                          });
+        template <typename Fx, typename... Args,
+                  typename R = type_traits::properties::invoke_result_t<type_traits::other_trans::decay_t<Fx>,
+                                                                        type_traits::other_trans::decay_t<Args>...>>
+        rain_fn submit_with_priority(const actor_priority priority, Fx &&f, Args &&...args) -> monad_future<R> {
+            return submit_with_priority(
+                priority, [fn = utility::forward<Fx>(f), tup = std::make_tuple(utility::forward<Args>(args)...)]() mutable -> R {
+                    return std::apply(utility::move(fn), utility::move(tup));
+                });
         }
 
         void wait_all() { // NOLINT

@@ -28,12 +28,15 @@ struct TestClass {
     int add(int a, int b) {
         return a + b;
     }
+
     int get() const {
         return value;
     }
+
     void set(int v) {
         value = v;
     }
+
     static int static_add(int a, int b) {
         return a + b;
     }
@@ -330,6 +333,7 @@ TEST_CASE("delegate has flags", "[delegate]") {
         int f() const noexcept {
             return 1;
         }
+
         static int g() {
             return 2;
         }

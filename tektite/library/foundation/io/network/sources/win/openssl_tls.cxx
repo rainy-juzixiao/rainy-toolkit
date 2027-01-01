@@ -45,6 +45,7 @@ namespace rainy::foundation::io::net::implements {
         openssl_global_guard() {
             OPENSSL_init_ssl(OPENSSL_INIT_SSL_DEFAULT, nullptr);
         }
+
         ~openssl_global_guard() {
             // OpenSSL 3.0+ 不需要显式清理
         }
@@ -1100,6 +1101,7 @@ namespace rainy::foundation::io::net::implements {
             completion_op *user_op;
 
             async_io_data(const void *b, const std::size_t l, completion_op *op) : buf(b), len(l), user_op(op) {}
+
             async_io_data(void *b, const std::size_t l, completion_op *op) : buf(b), len(l), user_op(op) {}
         };
 

@@ -295,7 +295,7 @@ namespace rainy::core::text {
      * @tparam Out 输出迭代器类型
      * @tparam CharType 字符类型
      */
-    template <typename Out, class CharType>
+    template <typename Out, typename CharType>
     class basic_format_context {
     public:
         /**

@@ -621,21 +621,6 @@ namespace rainy::core::text {
      */
     template <typename Context>
     class basic_format_arg<Context>::handle {
-    private:
-        using char_type = typename Context::char_type;
-
-        const void *ptr_;
-        void (*format_)(basic_format_parse_context<char_type> &, Context &, const void *);
-
-        template <typename Ty>
-        static void format_impl(basic_format_parse_context<char_type> &parse_ctx, Context &format_ctx, const void *ptr) {
-            static_assert(Context::template is_formattable<type_traits::modifers::remove_cvref_t<Ty>>,
-                          "formatter must be specialized for this type");
-            typename Context::template formatter_type<type_traits::modifers::remove_cvref_t<Ty>> f;
-            parse_ctx.advance_to(f.parse(parse_ctx));
-            format_ctx.advance_to(f.format(*static_cast<const Ty *>(ptr), format_ctx));
-        }
-
     public:
         /**
          * \lang english
@@ -668,8 +653,23 @@ namespace rainy::core::text {
          * @param parse_ctx 解析上下文
          * @param ctx 格式化上下文
          */
-        void format(basic_format_parse_context<char_type> &parse_ctx, Context &ctx) const {
+        void format(basic_format_parse_context<typename Context::char_type> &parse_ctx, Context &ctx) const {
             format_(parse_ctx, ctx, ptr_);
+        }
+
+    private:
+        using char_type = typename Context::char_type;
+
+        const void *ptr_;
+        void (*format_)(basic_format_parse_context<char_type> &, Context &, const void *);
+
+        template <typename Ty>
+        static void format_impl(basic_format_parse_context<char_type> &parse_ctx, Context &format_ctx, const void *ptr) {
+            static_assert(Context::template is_formattable<type_traits::modifers::remove_cvref_t<Ty>>,
+                          "formatter must be specialized for this type");
+            typename Context::template formatter_type<type_traits::modifers::remove_cvref_t<Ty>> f;
+            parse_ctx.advance_to(f.parse(parse_ctx));
+            format_ctx.advance_to(f.format(*static_cast<const Ty *>(ptr), format_ctx));
         }
 
         friend class basic_format_arg<Context>;

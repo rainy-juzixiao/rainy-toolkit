@@ -31,9 +31,11 @@ namespace {
         tracked_type() = default;
         explicit tracked_type(int value) : payload(value) {
         }
+
         tracked_type(const tracked_type &other) : payload(other.payload) {
             ++copies;
         }
+
         tracked_type(tracked_type &&other) noexcept : payload(other.payload) {
             ++moves;
         }

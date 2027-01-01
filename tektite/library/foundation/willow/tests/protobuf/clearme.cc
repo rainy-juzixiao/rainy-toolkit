@@ -66,7 +66,7 @@ struct c_scalars : add_clearme<c_scalars>, add_unknown_fields<c_scalars> {
         member_field<"b", proto::bytes, 7, &c_scalars::b>>
         protobuf_fields{};
 };
-} // namespace
+}
 
 TEST_CASE("protobuf clearme - resets scalar fields to initialized state", "[willow][protobuf][clearme]") {
     c_scalars sc{};

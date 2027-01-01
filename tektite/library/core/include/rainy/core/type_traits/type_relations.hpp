@@ -15,7 +15,7 @@
  */
 #ifndef RAINY_CORE_TYPE_TRAITS_TYPE_RELATIONS_HPP
 #define RAINY_CORE_TYPE_TRAITS_TYPE_RELATIONS_HPP
-#include <rainy/core/type_traits/implements.hpp>
+#include <rainy/core/type_traits/trait_primitives.hpp>
 
 // 类型关系
 namespace rainy::type_traits::type_relations {

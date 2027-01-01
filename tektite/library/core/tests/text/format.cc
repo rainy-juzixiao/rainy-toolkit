@@ -280,8 +280,8 @@ struct rainy::core::text::formatter<Color, char> {
 };
 
 // Custom formatter for std::pair
-template <typename T, typename U>
-struct rainy::core::text::formatter<std::pair<T, U>, char> {
+template <typename Ty, typename U>
+struct rainy::core::text::formatter<std::pair<Ty, U>, char> {
     auto parse(format_parse_context &ctx) {
         auto it = ctx.begin();
         if (it != ctx.end() && *it == 't') {
@@ -290,13 +290,13 @@ struct rainy::core::text::formatter<std::pair<T, U>, char> {
         return it;
     }
 
-    auto format(const std::pair<T, U> &p, format_context &ctx) const {
+    auto format(const std::pair<Ty, U> &p, format_context &ctx) const {
         return format_to(ctx.out(), "({}, {})", p.first, p.second);
     }
 };
 
-template <typename T>
-struct rainy::core::text::formatter<std::optional<T>, char> {
+template <typename Ty>
+struct rainy::core::text::formatter<std::optional<Ty>, char> {
     auto parse(format_parse_context &ctx) {
         auto it = ctx.begin();
         if (it != ctx.end() && *it == 'n') {
@@ -305,7 +305,7 @@ struct rainy::core::text::formatter<std::optional<T>, char> {
         return it;
     }
 
-    auto format(const std::optional<T> &opt, format_context &ctx) const {
+    auto format(const std::optional<Ty> &opt, format_context &ctx) const {
         if (opt.has_value()) {
             return format_to(ctx.out(), "Optional({})", *opt);
         } else {

@@ -13,13 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include <../include/rainy/core/memory/allocator.hpp>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
+#include <rainy/core/memory/allocator.hpp>
 #include <set>
 #include <vector>
-
-#include "catch2/catch_approx.hpp"
 
 namespace fm = rainy::core::memory;
 

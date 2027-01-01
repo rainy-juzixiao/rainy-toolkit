@@ -245,7 +245,7 @@ namespace rainy::foundation::concurrency {
      *
      * 自动管理共享锁的获取和释放。
      */
-    template <class Mutex>
+    template <typename Mutex>
     class shared_lock {
     public:
         using mutex_type = Mutex;
@@ -269,12 +269,12 @@ namespace rainy::foundation::concurrency {
         shared_lock(mutex_type &m, adopt_lock_t) noexcept : pm_(&m), owns_(true) {
         }
 
-        template <class Clock, class Duration>
+        template <typename Clock, typename Duration>
         shared_lock(mutex_type &m, const std::chrono::time_point<Clock, Duration> &abs_time) : pm_(&m), owns_(false) {
             owns_ = pm_->try_lock_shared_until(abs_time);
         }
 
-        template <class Rep, class Period>
+        template <typename Rep, typename Period>
         shared_lock(mutex_type &m, const std::chrono::duration<Rep, Period> &rel_time) : pm_(&m), owns_(false) {
             owns_ = pm_->try_lock_shared_for(rel_time);
         }
@@ -329,8 +329,8 @@ namespace rainy::foundation::concurrency {
             return owns_;
         }
 
-        template <class Rep, class Period>
-        bool try_lock_for(const std::chrono::duration<Rep, Period> &rel_time) {
+        template <typename Rep, typename Period>
+        rain_fn try_lock_for(const std::chrono::duration<Rep, Period> &rel_time) -> bool {
             if (pm_ == nullptr) {
                 throw std::system_error(std::make_error_code(std::errc::operation_not_permitted),
                                         "shared_lock::try_lock_for: no mutex");
@@ -343,8 +343,8 @@ namespace rainy::foundation::concurrency {
             return owns_;
         }
 
-        template <class Clock, class Duration>
-        bool try_lock_until(const std::chrono::time_point<Clock, Duration> &abs_time) {
+        template <typename Clock, typename Duration>
+        rain_fn try_lock_until(const std::chrono::time_point<Clock, Duration> &abs_time) -> bool {
             if (pm_ == nullptr) {
                 throw std::system_error(std::make_error_code(std::errc::operation_not_permitted),
                                         "shared_lock::try_lock_until: no mutex");
@@ -396,8 +396,8 @@ namespace rainy::foundation::concurrency {
         bool owns_;
     };
 
-    template <class Mutex>
-    void swap(shared_lock<Mutex> &left, shared_lock<Mutex> &right) noexcept {
+    template <typename Mutex>
+    rain_fn swap(shared_lock<Mutex> &left, shared_lock<Mutex> &right) noexcept -> void {
         left.swap(right);
     }
 }

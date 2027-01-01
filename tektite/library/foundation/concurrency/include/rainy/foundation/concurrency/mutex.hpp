@@ -184,7 +184,7 @@ namespace rainy::foundation::concurrency {
 }
 
 namespace rainy::foundation::concurrency::implements {
-    template <class Clock, class Duration>
+    template <typename Clock, typename Duration>
     RAINY_INLINE ::timespec to_abs_timespec(const std::chrono::time_point<Clock, Duration> &tp) { // NOLINT
         if constexpr (type_traits::type_relations::is_same_v<Clock, std::chrono::system_clock>) {
             auto ns = std::chrono::time_point_cast<std::chrono::nanoseconds>(tp).time_since_epoch();
@@ -730,7 +730,7 @@ namespace rainy::foundation::concurrency {
         /**
          * @brief 在给定时间段内尝试锁定
          */
-        template <class Rep, class Period>
+        template <typename Rep, typename Period>
         RAINY_NODISCARD rain_fn try_lock_for(const std::chrono::duration<Rep, Period> &duration) -> bool {
             owns = pm->try_lock_for(duration);
             return owns;
@@ -739,7 +739,7 @@ namespace rainy::foundation::concurrency {
         /**
          * @brief 在给定时间点前尝试锁定
          */
-        template <class Clock, class Duration>
+        template <typename Clock, typename Duration>
         RAINY_NODISCARD rain_fn try_lock_until(const std::chrono::time_point<Clock, Duration> &time_point) -> bool {
             owns = pm->try_lock_until(time_point);
             return owns;
@@ -848,14 +848,14 @@ namespace rainy::foundation::concurrency {
     /**
      * @brief 保证函数在多线程环境下只调用一次
      *
-     * @tparam Callable 可调用对象类型
+     * @tparam Fx 可调用对象类型
      * @tparam Args 参数类型列表
      * @param flag once_flag 实例
      * @param func 可调用对象
      * @param args 可调用对象参数
      */
-    template <class Callable, typename... Args>
-    rain_fn call_once(once_flag &flag, Callable &&func, Args &&...args) -> void {
+    template <typename Fx, typename... Args>
+    rain_fn call_once(once_flag &flag, Fx &&func, Args &&...args) -> void {
         if (flag.called.load(core::layer::memory_order_acquire)) {
             return;
         }
@@ -868,7 +868,7 @@ namespace rainy::foundation::concurrency {
 
         // NOLINTBEGIN
         try {
-            utility::invoke(utility::forward<Callable>(func), utility::forward<Args>(args)...);
+            utility::invoke(utility::forward<Fx>(func), utility::forward<Args>(args)...);
             // publish success
             flag.called.store(true, core::layer::memory_order_release);
         } catch (...) {

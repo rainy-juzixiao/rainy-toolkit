@@ -20,16 +20,16 @@
 namespace rainy::foundation::io {
     class execution_context;
 
-    template <typename Ty, class Executor>
+    template <typename Ty, typename Executor>
     class executor_binder;
 
-    template <class Executor>
+    template <typename Executor>
     class executor_work_guard;
 
     class system_executor;
     class executor;
 
-    template <class Executor>
+    template <typename Executor>
     class strand;
 
     class io_context;

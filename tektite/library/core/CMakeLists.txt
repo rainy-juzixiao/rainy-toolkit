@@ -51,6 +51,7 @@ if (RAINY_ENABLE_TESTING)
                 PROPERTIES COMPILE_OPTIONS "/Od")
     endif ()
 
+    target_include_directories(rainy-toolkit-core-unit-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     target_link_libraries(rainy-toolkit-core-unit-test PRIVATE Catch2::Catch2WithMain rainy-toolkit-core)
 
     catch_discover_tests(rainy-toolkit-core-unit-test)

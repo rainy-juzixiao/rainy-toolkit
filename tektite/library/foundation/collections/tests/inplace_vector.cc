@@ -25,6 +25,7 @@ namespace {
         static inline int copies_until_throw = -1;
         int value;
         explicit throwing_copy(int v) : value(v) {}
+
         throwing_copy(const throwing_copy &other) : value(other.value) {
             if (copies_until_throw == 0) throw 1;
             if (copies_until_throw > 0) --copies_until_throw;
@@ -47,7 +48,9 @@ namespace {
         bool at_end;
 
         reference operator*() const { return values[*position]; }
+
         single_pass_iterator &operator++() { ++*position; return *this; }
+
         bool operator!=(const single_pass_iterator &other) const {
             return other.at_end ? *position < count : *position != *other.position;
         }

@@ -29,6 +29,7 @@ namespace rainy::foundation::willow::protobuf {
     public:
         unknown_field() noexcept : number_{0}, wire_{wire_type::varint}, payload_{} {
         }
+
         unknown_field(std::uint32_t number, wire_type wire, byte_buffer payload) noexcept :
             number_{number}, wire_{wire}, payload_{static_cast<byte_buffer &&>(payload)} {
         }
@@ -83,6 +84,7 @@ namespace rainy::foundation::willow::protobuf {
         bool empty() const noexcept {
             return storage_.empty();
         }
+
         size_type size() const noexcept {
             return storage_.size();
         }
@@ -90,6 +92,7 @@ namespace rainy::foundation::willow::protobuf {
         const_iterator begin() const noexcept {
             return storage_.begin();
         }
+
         const_iterator end() const noexcept {
             return storage_.end();
         }

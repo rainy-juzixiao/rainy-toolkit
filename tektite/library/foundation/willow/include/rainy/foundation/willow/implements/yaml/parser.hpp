@@ -74,6 +74,7 @@ namespace rainy::foundation::willow::yaml::implements {
                 }
                 ++counter_;
             }
+
             ~depth_guard() {
                 --counter_;
             }

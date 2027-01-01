@@ -53,10 +53,6 @@ namespace rainy::foundation::collections::concurrency {
      */
     template <typename Ty>
     class atomic_grow_array {
-    private:
-        using block = implements::atomic_grow_array_block<Ty>;
-        using generation = implements::atomic_grow_array_generation<Ty>;
-
     public:
         using value_type = Ty;
         using size_type = decltype(sizeof(0));
@@ -99,16 +95,20 @@ namespace rainy::foundation::collections::concurrency {
         public:
             const_iterator(const atomic_grow_array *owner, size_type index) noexcept : owner_(owner), index_(index) {
             }
+
             const_reference operator*() const {
                 return owner_->at(index_);
             }
+
             const_iterator &operator++() noexcept {
                 ++index_;
                 return *this;
             }
+
             bool operator==(const const_iterator &right) const noexcept {
                 return owner_ == right.owner_ && index_ == right.index_;
             }
+
             bool operator!=(const const_iterator &right) const noexcept {
                 return !(*this == right);
             }
@@ -122,12 +122,15 @@ namespace rainy::foundation::collections::concurrency {
         public:
             snapshot_view(const atomic_grow_array *owner, size_type count) noexcept : owner_(owner), count_(count) {
             }
+
             const_iterator begin() const noexcept {
                 return {owner_, 0};
             }
+
             const_iterator end() const noexcept {
                 return {owner_, count_};
             }
+
             size_type size() const noexcept {
                 return count_;
             }
@@ -375,6 +378,9 @@ namespace rainy::foundation::collections::concurrency {
         }
 
     private:
+        using block = implements::atomic_grow_array_block<Ty>;
+        using generation = implements::atomic_grow_array_generation<Ty>;
+
         template <typename Value>
         reference append(Value &&value) {
             foundation::concurrency::unique_lock publication_lock(publication_mutex_);

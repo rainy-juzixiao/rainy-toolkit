@@ -103,6 +103,7 @@ namespace rainy::foundation::willow::xml::implements {
                 }
                 ++counter_;
             }
+
             ~depth_guard() {
                 --counter_;
             }

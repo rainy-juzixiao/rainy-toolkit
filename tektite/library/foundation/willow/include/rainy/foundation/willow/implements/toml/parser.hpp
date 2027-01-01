@@ -90,6 +90,7 @@ namespace rainy::foundation::willow::toml::implements {
                 }
                 ++counter_;
             }
+
             ~depth_guard() {
                 --counter_;
             }

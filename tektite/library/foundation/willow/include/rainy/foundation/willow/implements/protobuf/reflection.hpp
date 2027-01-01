@@ -51,22 +51,22 @@ namespace rainy::foundation::willow::protobuf {
 #endif
 
 #if RAINY_WILLOW_PROTOBUF_HAS_REFLECTION_SET
-        template <typename T>
-        void set(Concept &obj, core::text::string_view name, T &&value) const {
+        template <typename Ty>
+        rain_fn set(Concept &obj, core::text::string_view name, Ty &&value) const -> void {
             const auto *fd = descriptor<Concept>::instance().find_field_by_name(name);
             if (fd == nullptr) {
                 exceptions::willow::protobuf::throw_protobuf_type_error("reflection set: unknown field name");
             }
-            set_at(obj, fd->index(), static_cast<T &&>(value));
+            set_at(obj, fd->index(), static_cast<Ty &&>(value));
         }
 
-        template <typename T>
-        void set(Concept &obj, std::uint32_t number, T &&value) const {
+        template <typename Ty>
+        rain_fn set(Concept &obj, std::uint32_t number, Ty &&value) const -> void {
             const auto *fd = descriptor<Concept>::instance().find_field_by_number(number);
             if (fd == nullptr) {
                 exceptions::willow::protobuf::throw_protobuf_type_error("reflection set: unknown field number");
             }
-            set_at(obj, fd->index(), static_cast<T &&>(value));
+            set_at(obj, fd->index(), static_cast<Ty &&>(value));
         }
 #endif
 
@@ -125,9 +125,9 @@ namespace rainy::foundation::willow::protobuf {
 #if RAINY_WILLOW_PROTOBUF_HAS_REFLECTION_MUTATE
         class mutate_ref {
         public:
-            template <typename T>
-            operator T &() const {
-                return *static_cast<T *>(ptr_);
+            template <typename Ty>
+            operator Ty &() const {
+                return *static_cast<Ty *>(ptr_);
             }
 
         private:
@@ -166,9 +166,9 @@ namespace rainy::foundation::willow::protobuf {
             return dispatch_get(obj, index, type_traits::helper::make_index_sequence<field_count_v<Concept>>{});
         }
 
-        template <typename T>
-        static void set_at(Concept &obj, std::size_t index, T &&value) {
-            using DT = type_traits::modifers::remove_cvref_t<T>;
+        template <typename Ty>
+        static rain_fn set_at(Concept &obj, std::size_t index, Ty &&value) -> void {
+            using DT = type_traits::modifers::remove_cvref_t<Ty>;
             if constexpr (type_traits::type_relations::is_same_v<DT, bool>) {
                 dispatch_set_bool(obj, index, value,
                                   type_traits::helper::make_index_sequence<field_count_v<Concept>>{});
@@ -406,13 +406,14 @@ namespace rainy::foundation::willow::protobuf {
 #endif
 
 #if RAINY_WILLOW_PROTOBUF_HAS_REFLECTION_SET
-        template <typename T>
-        void set(core::text::string_view name, T &&value) {
-            reflection<Concept>{}.set(static_cast<Concept &>(*this), name, static_cast<T &&>(value));
+        template <typename Ty>
+        rain_fn set(core::text::string_view name, Ty &&value) -> void {
+            reflection<Concept>{}.set(static_cast<Concept &>(*this), name, static_cast<Ty &&>(value));
         }
-        template <typename T>
-        void set(std::uint32_t number, T &&value) {
-            reflection<Concept>{}.set(static_cast<Concept &>(*this), number, static_cast<T &&>(value));
+
+        template <typename Ty>
+        rain_fn set(std::uint32_t number, Ty &&value) -> void {
+            reflection<Concept>{}.set(static_cast<Concept &>(*this), number, static_cast<Ty &&>(value));
         }
 #endif
 
@@ -438,6 +439,7 @@ namespace rainy::foundation::willow::protobuf {
         void clear(core::text::string_view name) {
             reflection<Concept>{}.clear(static_cast<Concept &>(*this), name);
         }
+
         void clear(std::uint32_t number) {
             reflection<Concept>{}.clear(static_cast<Concept &>(*this), number);
         }
@@ -447,6 +449,7 @@ namespace rainy::foundation::willow::protobuf {
         typename reflection<Concept>::mutate_ref mutate(core::text::string_view name) {
             return reflection<Concept>{}.mutate(static_cast<Concept &>(*this), name);
         }
+
         typename reflection<Concept>::mutate_ref mutate(std::uint32_t number) {
             return reflection<Concept>{}.mutate(static_cast<Concept &>(*this), number);
         }

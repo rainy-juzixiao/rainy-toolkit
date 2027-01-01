@@ -505,7 +505,7 @@ namespace rainy::type_traits::other_trans {
      * @tparam TypeList 要转换的类型列表
      * @tparam TupleLike 要实例化的类似tuple的模板
      */
-    template <typename TypeList, template <typename...> class TupleLike>
+    template <typename TypeList, template <typename...> typename TupleLike>
     struct type_list_to_tuple_like;
 
     /**
@@ -521,7 +521,7 @@ namespace rainy::type_traits::other_trans {
      * @tparam Types 列表中的类型
      * @tparam TupleLike 类似tuple的模板
      */
-    template <typename... Types, template <typename...> class TupleLike>
+    template <typename... Types, template <typename...> typename TupleLike>
     struct type_list_to_tuple_like<type_list<Types...>, TupleLike> {
         using type = TupleLike<Types...>;
     };
@@ -827,9 +827,10 @@ namespace rainy::type_traits::other_trans {
      * @tparam First 列表中的第一个类型
      * @tparam Rest 剩余类型
      */
-    template <typename Ty, template <typename...> class List, typename First, typename... Rest>
+    template <typename Ty, template <typename...> typename List, typename First, typename... Rest>
     struct is_type_in_list<Ty, List<First, Rest...>>
-        : other_trans::conditional_t<implements::is_same_v<Ty, First>, type_traits::helper::true_type, is_type_in_list<Ty, List<Rest...>>> {};
+        : other_trans::conditional_t<implements::is_same_v<Ty, First>, type_traits::helper::true_type,
+                                     is_type_in_list<Ty, List<Rest...>>> {};
 
     /**
      * \lang english
@@ -844,7 +845,7 @@ namespace rainy::type_traits::other_trans {
      * @tparam Ty 未找到的类型
      * @tparam List 模板模板参数
      */
-    template <typename Ty, template <typename...> class List>
+    template <typename Ty, template <typename...> typename List>
     struct is_type_in_list<Ty, List<>> : type_traits::helper::false_type {};
 
     /**

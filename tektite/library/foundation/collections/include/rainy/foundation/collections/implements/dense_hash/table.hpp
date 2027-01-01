@@ -77,6 +77,7 @@ namespace rainy::foundation::collections::implements {
      */
     template <erase_policy Policy, bool IsMap, typename Key, typename Mapped, typename Hash, typename KeyEqual, typename Allocator>
     class dense_table {
+    private:
         using traits = core::memory::allocator_traits<Allocator>;
 
     public:

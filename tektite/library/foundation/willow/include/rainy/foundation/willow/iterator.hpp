@@ -115,6 +115,7 @@ namespace rainy::foundation::willow {
 
         explicit document_iterator_value(value_type *value) : key_(&dummy_key_), value_(value) {
         }
+
         explicit document_iterator_value(const key_type &key, value_type *value) : key_(&key), value_(value) {
         }
 

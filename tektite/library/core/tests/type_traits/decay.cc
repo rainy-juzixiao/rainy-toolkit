@@ -18,13 +18,13 @@
 
 using namespace rainy::type_traits::other_trans;
 
-template <typename T, typename U>
+template <typename Ty, typename U>
 struct is_same {
     static constexpr bool value = false;
 };
 
-template <typename T>
-struct is_same<T, T> {
+template <typename Ty>
+struct is_same<Ty, Ty> {
     static constexpr bool value = true;
 };
 
@@ -137,12 +137,16 @@ TEST_CASE("decay trait for function types", "[decay]") {
         struct TestStruct {
             void lvalue_func() & {
             }
+
             void rvalue_func() && {
             }
+
             void const_func() const {
             }
+
             void volatile_func() volatile {
             }
+
             void cv_func() const volatile {
             }
         };
@@ -210,10 +214,13 @@ TEST_CASE("decay trait for complex types", "[decay]") {
             int member;
             void func() {
             }
+
             void const_func() const {
             }
+
             void volatile_func() volatile {
             }
+
             void cv_func() const volatile {
             }
         };

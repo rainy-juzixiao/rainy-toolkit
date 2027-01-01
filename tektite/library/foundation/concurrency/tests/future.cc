@@ -19,9 +19,9 @@ using rainy::core::concurrency::atomic;
 #endif
 
 namespace {
-    template <typename T>
-    void resolve_after(promise<T> &p, T value, std::chrono::milliseconds delay = 20ms) {
-        auto shared_p = std::make_shared<promise<T>>(std::move(p));
+    template <typename Ty>
+    rain_fn resolve_after(promise<Ty> &p, Ty value, std::chrono::milliseconds delay = 20ms) -> void {
+        auto shared_p = std::make_shared<promise<Ty>>(std::move(p));
         std::thread([shared_p, v = std::move(value), delay]() mutable {
             std::this_thread::sleep_for(delay);
             shared_p->set_value(std::move(v));
@@ -36,9 +36,9 @@ namespace {
         }).detach();
     }
 
-    template <typename T>
-    void reject_after(promise<T> &p, std::exception_ptr ep, std::chrono::milliseconds delay = 20ms) {
-        auto shared_p = std::make_shared<promise<T>>(std::move(p));
+    template <typename Ty>
+    rain_fn reject_after(promise<Ty> &p, std::exception_ptr ep, std::chrono::milliseconds delay = 20ms) -> void {
+        auto shared_p = std::make_shared<promise<Ty>>(std::move(p));
         std::thread([shared_p, ep, delay]() mutable {
             std::this_thread::sleep_for(delay);
             shared_p->set_exception(ep);

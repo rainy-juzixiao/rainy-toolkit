@@ -42,15 +42,19 @@ namespace rainy::foundation::collections::implements {
         public:
             explicit read_guard(const basic_concurrent_ordered_map &owner) : lock_(owner.mutex_), values_(owner.values_) {
             }
+
             auto begin() const {
                 return values_.begin();
             }
+
             auto end() const {
                 return values_.end();
             }
+
             const map_type *operator->() const noexcept {
                 return &values_;
             }
+
             const map_type &operator*() const noexcept {
                 return values_;
             }
@@ -67,15 +71,19 @@ namespace rainy::foundation::collections::implements {
         public:
             explicit write_guard(basic_concurrent_ordered_map &owner) : lock_(owner.mutex_), values_(owner.values_) {
             }
+
             auto begin() {
                 return values_.begin();
             }
+
             auto end() {
                 return values_.end();
             }
+
             map_type *operator->() noexcept {
                 return &values_;
             }
+
             map_type &operator*() noexcept {
                 return values_;
             }

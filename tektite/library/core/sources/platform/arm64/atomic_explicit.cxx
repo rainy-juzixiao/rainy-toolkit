@@ -436,9 +436,11 @@ namespace rainy::core::layer {
 inline void rainy_dmb() {
     __asm__ __volatile__("dmb ish" ::: "memory");
 }
+
 inline void rainy_dmb_ld() {
     __asm__ __volatile__("dmb ishld" ::: "memory");
 }
+
 inline void rainy_dmb_st() {
     __asm__ __volatile__("dmb ishst" ::: "memory");
 }

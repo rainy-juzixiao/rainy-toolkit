@@ -60,9 +60,11 @@ namespace {
         int family() const noexcept {
             return af_inet;
         }
+
         int type() const noexcept {
             return sock_stream;
         }
+
         int protocol() const noexcept {
             return 0;
         }

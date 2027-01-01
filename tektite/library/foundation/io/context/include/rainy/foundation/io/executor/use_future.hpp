@@ -19,13 +19,13 @@
 #include <rainy/foundation/io/executor/associated_executor.hpp>
 
 namespace rainy::foundation::io::net::implements {
-    template <typename Function, typename Allocator>
+    template <typename Fx, typename Allocator>
     class packaged_token {
     public:
-        packaged_token(Function f, const Allocator &a) : function_(utility::move(f)), allocator_(a) {
+        packaged_token(Fx f, const Allocator &a) : function_(utility::move(f)), allocator_(a) {
         }
 
-        Function function_;
+        Fx function_;
         Allocator allocator_;
     };
 }
@@ -50,11 +50,10 @@ namespace rainy::foundation::io::net {
             return allocator_;
         }
 
-        template <typename Function>
-        rain_fn operator()(
-            Function &&f) const->implements::packaged_token<type_traits::other_trans::decay_t<Function>, allocator_type> {
-            return implements::packaged_token<type_traits::other_trans::decay_t<Function>, allocator_type>(
-                utility::forward<Function>(f), get_allocator());
+        template <typename Fx>
+        rain_fn operator()(Fx &&f) const->implements::packaged_token<type_traits::other_trans::decay_t<Fx>, allocator_type> {
+            return implements::packaged_token<type_traits::other_trans::decay_t<Fx>, allocator_type>(utility::forward<Fx>(f),
+                                                                                                     get_allocator());
         }
 
     private:
@@ -75,7 +74,7 @@ namespace rainy::foundation::io::net {
 
     constexpr auto use_future = use_future_t<>();
 
-    template <typename ProtoAllocator, class Result, typename... Args>
+    template <typename ProtoAllocator, typename Result, typename... Args>
     class async_result<use_future_t<ProtoAllocator>, Result(Args...)> {
     public:
         using completion_handler_type = implements::packaged_token<typename concurrency::packaged_task<Result(Args...)>,
@@ -88,7 +87,7 @@ namespace rainy::foundation::io::net {
             future_ = packaged_task_.get_future();
         }
 
-        return_type get() {
+        rain_fn get() -> return_type {
             return utility::move(future_);
         }
 
@@ -97,7 +96,7 @@ namespace rainy::foundation::io::net {
         concurrency::future<Result> future_;
     };
 
-    template <class Result, typename... Args, class Signature>
+    template <typename Result, typename... Args, typename Signature>
     class async_result<concurrency::packaged_task<Result(Args...)>, Signature> {
     public:
         using completion_handler_type = concurrency::packaged_task<Result(Args...)>;
@@ -106,7 +105,7 @@ namespace rainy::foundation::io::net {
         explicit async_result(completion_handler_type &) {
         }
 
-        return_type get() { // NOLINT
+        rain_fn get() -> return_type { // NOLINT
         }
     };
 }

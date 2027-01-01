@@ -87,9 +87,9 @@ namespace rainy::functional::implements {
                                       bound.template get<I>(), call)...);
     }
 
-#if !RAINY_HAS_CXX20
-    template <typename F, typename BoundTuple, typename CallTuple, typename IndexSeq>
-    concept can_call_binder = requires(F &f, BoundTuple &bound, CallTuple &&call, IndexSeq seq) {
+#if RAINY_HAS_CXX20
+    template <typename Fx, typename BoundTuple, typename CallTuple, typename IndexSeq>
+    concept can_call_binder = requires(Fx &f, BoundTuple &bound, CallTuple &&call, IndexSeq seq) {
         { call_binder_impl(f, bound, utility::forward<CallTuple>(call), seq) };
     };
 #else

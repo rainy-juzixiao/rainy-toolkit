@@ -215,6 +215,7 @@ namespace rainy::foundation::io::ipc::stream::implements {
         bool wants_read() const noexcept override {
             return wants_read_;
         }
+
         bool wants_write() const noexcept override {
             return wants_write_;
         }
@@ -388,6 +389,7 @@ namespace rainy::foundation::io::ipc::stream::implements {
         bool wants_read() const noexcept override {
             return wants_read_;
         }
+
         bool wants_write() const noexcept override {
             return wants_write_;
         }

@@ -75,6 +75,7 @@ namespace rainy::foundation::io::implements {
             ~ptr() {
                 reset();
             }
+
             static executor_op *allocate(const Alloc &a) {
                 using recycling_allocator_type = typename ::rainy::core::memory::get_recycling_allocator<
                     Alloc, ::rainy::core::concurrency::implements::thread_info_base::default_tag>::type;
@@ -83,6 +84,7 @@ namespace rainy::foundation::io::implements {
                         Alloc, ::rainy::core::concurrency::implements::thread_info_base::default_tag>::get(a));
                 return a1.allocate(1);
             }
+
             void reset() {
                 if (p) {
                     p->~executor_op();

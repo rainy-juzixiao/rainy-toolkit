@@ -760,8 +760,10 @@ namespace rainy::foundation::willow {
     template <typename Ty>
     RAINY_CONSTEXPR_BOOL is_basic_document_v = false;
 
-    template <template <class Key, class Ty, class... Args> class ObjectType, template <class Key, class... Args> class ArrayType,
-              typename StringType, typename IntegerType, typename FloatingType, typename BooleanType, template <class Ty> class Alloc,
+    template <template <typename Key, typename Ty, typename... Args> typename ObjectType,
+              template <typename Key, typename... Args> typename ArrayType,
+              typename StringType, typename IntegerType, typename FloatingType, typename BooleanType,
+              template <typename Ty> typename Alloc,
               typename NodeTag>
     RAINY_CONSTEXPR_BOOL is_basic_document_v<
         basic_document<ObjectType, ArrayType, StringType, IntegerType, FloatingType, BooleanType, Alloc, NodeTag>> = true;

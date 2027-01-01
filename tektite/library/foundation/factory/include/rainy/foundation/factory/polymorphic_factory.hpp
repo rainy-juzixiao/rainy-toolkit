@@ -52,6 +52,7 @@ namespace rainy::foundation::fact {
               template <typename Product, typename...> typename ProjHolder = core::memory::nebula_ptr,
               template <typename FactoryStorageType> typename Alloc = core::memory::allocator>
     class polymorphic_factory {
+    private:
         using impl_t =
             unsynchronized_factory<Base, Map, ProdKey, ProjHolder, Base *(), functional::delegate, Alloc>;
 
@@ -72,8 +73,8 @@ namespace rainy::foundation::fact {
 
         polymorphic_factory(const polymorphic_factory &) = default;
         polymorphic_factory(polymorphic_factory &&) noexcept = default;
-        polymorphic_factory &operator=(const polymorphic_factory &) = default;
-        polymorphic_factory &operator=(polymorphic_factory &&) noexcept = default;
+        rain_fn operator=(const polymorphic_factory &) -> polymorphic_factory & = default;
+        rain_fn operator=(polymorphic_factory &&) noexcept -> polymorphic_factory & = default;
 
         /**
          * \lang english
@@ -82,7 +83,7 @@ namespace rainy::foundation::fact {
          * \lang simp-chinese
          * @brief 创建指定键所注册实现的产品实例。
          */
-        projection_holder create(const product_key &id) const {
+        rain_fn create(const product_key &id) const -> projection_holder {
             return impl_.make_product(id);
         }
 
@@ -98,31 +99,31 @@ namespace rainy::foundation::fact {
          * 该类型必须可默认构造且可转换为 Base *。
          */
         template <typename Impl>
-        polymorphic_factory &register_type(const product_key &id) {
+        rain_fn register_type(const product_key &id) -> polymorphic_factory & {
             static_assert(type_traits::type_relations::is_base_of_v<Base, Impl>, "Impl must derive from Base");
             static_assert(type_traits::properties::is_default_constructible_v<Impl>, "Impl must be default constructible");
             impl_.emplace(id, []() -> Base * { return new Impl(); });
             return *this;
         }
 
-        template <typename Producer>
-        polymorphic_factory &emplace(const product_key &id, Producer &&producer) {
-            impl_.emplace(id, utility::forward<Producer>(producer));
+        template <typename Fx>
+        rain_fn emplace(const product_key &id, Fx &&producer) -> polymorphic_factory & {
+            impl_.emplace(id, utility::forward<Fx>(producer));
             return *this;
         }
 
-        template <typename Producer>
-        polymorphic_factory &try_emplace(const product_key &id, Producer &&producer) {
-            impl_.try_emplace(id, utility::forward<Producer>(producer));
+        template <typename Fx>
+        rain_fn try_emplace(const product_key &id, Fx &&producer) -> polymorphic_factory & {
+            impl_.try_emplace(id, utility::forward<Fx>(producer));
             return *this;
         }
 
-        polymorphic_factory &erase(const product_key &id) noexcept {
+        rain_fn erase(const product_key &id) noexcept -> polymorphic_factory & {
             impl_.erase(id);
             return *this;
         }
 
-        bool contains(const product_key &id) const noexcept {
+        rain_fn contains(const product_key &id) const noexcept -> bool {
             return impl_.contains(id);
         }
 
@@ -133,7 +134,7 @@ namespace rainy::foundation::fact {
          * \lang simp-chinese
          * @brief 收集全部已注册的键。
          */
-        core::collections::vector<product_key> keys() const {
+        rain_fn keys() const -> core::collections::vector<product_key> {
             core::collections::vector<product_key> result;
             result.reserve(impl_.size());
             for (const_iterator it = impl_.begin(); it != impl_.end(); ++it) {
@@ -149,7 +150,7 @@ namespace rainy::foundation::fact {
          * \lang simp-chinese
          * @brief 为每个已注册实现各创建一个产品实例。
          */
-        core::collections::vector<projection_holder> create_all() const {
+        rain_fn create_all() const -> core::collections::vector<projection_holder> {
             core::collections::vector<projection_holder> result;
             result.reserve(impl_.size());
             for (const_iterator it = impl_.begin(); it != impl_.end(); ++it) {
@@ -158,35 +159,35 @@ namespace rainy::foundation::fact {
             return result;
         }
 
-        size_type size() const noexcept {
+        rain_fn size() const noexcept -> size_type {
             return impl_.size();
         }
 
-        iterator begin() noexcept {
+        rain_fn begin() noexcept -> iterator {
             return impl_.begin();
         }
 
-        const_iterator begin() const noexcept {
+        rain_fn begin() const noexcept -> const_iterator {
             return impl_.begin();
         }
 
-        const_iterator cbegin() const noexcept {
+        rain_fn cbegin() const noexcept -> const_iterator {
             return impl_.cbegin();
         }
 
-        iterator end() noexcept {
+        rain_fn end() noexcept -> iterator {
             return impl_.end();
         }
 
-        const_iterator end() const noexcept {
+        rain_fn end() const noexcept -> const_iterator {
             return impl_.end();
         }
 
-        const_iterator cend() const noexcept {
+        rain_fn cend() const noexcept -> const_iterator {
             return impl_.cend();
         }
 
-        const impl_t &get_impl() const noexcept {
+        rain_fn get_impl() const noexcept -> const impl_t & {
             return impl_;
         }
 

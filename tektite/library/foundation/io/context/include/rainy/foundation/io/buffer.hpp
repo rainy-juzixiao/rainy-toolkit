@@ -75,6 +75,7 @@ namespace rainy::foundation::io {
         void *data() const noexcept {
             return data_;
         }
+
         std::size_t size() const noexcept {
             return size_;
         }
@@ -105,6 +106,7 @@ namespace rainy::foundation::io {
         const void *data() const noexcept {
             return data_;
         }
+
         std::size_t size() const noexcept {
             return size_;
         }
