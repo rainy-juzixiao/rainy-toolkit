@@ -18,8 +18,9 @@
 #include <rainy/core/text/charconv.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
-#include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/client.hpp>
+#include <rainy/networking/http/implements/body.hpp>
+#include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/server.hpp>
 
 namespace {
@@ -505,4 +506,74 @@ TEST_CASE("HTTP/1 drains unread request bodies before reusing a connection", "[b
     const auto later = agent.get("/ok");
     REQUIRE(later);
     CHECK(later->status() == http_code::no_content);
+}
+
+TEST_CASE("HTTP buffered growth bounds speculative storage and prefix copies", "[body-stream][buffer-growth]") {
+    constexpr std::size_t block = implements::body_block_size;
+    const string chunk(block, 'q');
+    for (const std::size_t mib: {1u, 8u, 64u}) {
+        const std::size_t size = mib * 1024u * 1024u;
+        for (const bool hint: {false, true}) {
+            string body;
+            if (hint) {
+                implements::reserve_body_hint(body, size, size);
+                CHECK(body.capacity() <= 1024u * 1024u);
+            }
+            std::size_t copies = 0;
+            std::size_t allocations = 0;
+            while (body.size() < size) {
+                const auto before = body.capacity();
+                const auto prefix = body.size();
+                REQUIRE_FALSE(implements::append_body(body, chunk, size));
+                if (before != body.capacity()) {
+                    ++allocations;
+                    copies += prefix;
+                }
+            }
+            CAPTURE(mib, hint, allocations, copies);
+            CHECK(allocations <= 13);
+            CHECK(copies < size);
+            CHECK(body.capacity() == size);
+            CHECK(body.size() == size);
+            CHECK(body.front() == 'q');
+            CHECK(body.back() == 'q');
+            CHECK(implements::append_body(body, "x", size) == std::errc::message_size);
+            CHECK(body.size() == size);
+        }
+    }
+    string bounded;
+    implements::reserve_body_hint(bounded, string::max_size(), 256);
+    CHECK(bounded.capacity() <= 256);
+    REQUIRE_FALSE(implements::append_body(bounded, "hello", 5));
+    CHECK(implements::append_body(bounded, "!", 5) == std::errc::message_size);
+    CHECK(bounded == "hello");
+}
+
+TEST_CASE("HTTP buffered responses preserve bytes and limits with and without a known size", "[body-stream][buffer-growth]") {
+    constexpr std::size_t size = 1024u * 1024u + 7u;
+    const string payload(size, 'b');
+    for (const bool h2: {false, true}) {
+        server_options config;
+        config.protocol = protocol_for(h2);
+        fixture service(config);
+        service.server_.get("/known", [&](const request &) { return response{}.body(payload); });
+        service.server_.get("/stream", [&](const request &) { return response{}.source(repeated(payload.size(), 'b')); });
+        service.start();
+
+        client_options options;
+        options.protocol = config.protocol;
+        options.max_response_body_size = size;
+        client agent(service.url, options);
+        for (const auto *path: {"/known", "/stream"}) {
+            CAPTURE(h2, path);
+            const auto reply = agent.get(path);
+            REQUIRE(reply);
+            CHECK(reply->body() == payload);
+            options.max_response_body_size = size - 1;
+            client limited(service.url, options);
+            const auto over = limited.get(path);
+            REQUIRE_FALSE(over);
+            CHECK(over.error() == std::errc::message_size);
+        }
+    }
 }

@@ -344,8 +344,8 @@ namespace rainy::networking::http {
                 return !destination_error && (policy == redirect_policy::always || same_origin(target, destination));
             };
             core::text::string collected;
-#if RAINY_HAS_COMPRESSION
             bool decoding = false;
+#if RAINY_HAS_COMPRESSION
             std::size_t decoded_total = 0;
             core::memory::nebula_ptr<implements::inflate_stream> inflater;
             const auto ensure_inflater = [&]() -> std::error_code {
@@ -364,8 +364,8 @@ namespace rainy::networking::http {
                 if (sink) {
                     return implements::push_body(*sink, bytes);
                 }
-                collected.append(bytes.data(), bytes.size());
-                return {};
+                const auto limit_size = decoding ? state_->options.max_decoded_body_size : state_->options.max_response_body_size;
+                return implements::append_body(collected, bytes, limit_size ? limit_size : collected.max_size());
             };
 #if RAINY_HAS_COMPRESSION
             body_sink decoding_sink = [&](const core::text::string_view bytes) -> std::error_code {

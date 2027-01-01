@@ -1381,3 +1381,44 @@ TEST_CASE("HTTP/2 negotiated frame size preserves the independent connection win
     CHECK(final.failed_streams == 0);
     CHECK_FALSE(fixture.error);
 }
+
+TEST_CASE("HTTP/2 expires a stalled response with CANCEL and keeps the connection usable", "[h2-review][stream-deadline]") {
+    using namespace rainy::networking::http;
+    using namespace rainy::networking::http::http2;
+    server_options config;
+    config.protocol = protocol_policy::http_2_only;
+    config.request_timeout = std::chrono::milliseconds{500};
+    loopback_server fixture(config);
+    fixture.server.get("/", [](const request &) { return response{}.body("held"); });
+    fixture.start();
+
+    deadline_stream wire;
+    connect_raw(wire, fixture.port);
+    send_raw(wire, connection_preface);
+    string settings;
+    append_setting(settings, 4, 0);
+    send_raw(wire, encode_frame(frame_type::settings, 0, 0, settings));
+    REQUIRE(read_peer_frame(wire).header.type == frame_type::settings);
+    REQUIRE((read_peer_frame(wire).header.flags & ack) != 0);
+    send_raw(wire, encode_frame(frame_type::settings, ack, 0, {}));
+
+    // With no stream credit the server may send HEADERS but must not send DATA.
+    send_raw(wire, encode_frame(frame_type::headers, end_headers | end_stream, 1, request_block()));
+    REQUIRE(read_peer_frame(wire).header.type == frame_type::headers);
+    const auto reset = read_peer_frame(wire);
+    REQUIRE(reset.header.type == frame_type::rst_stream);
+    REQUIRE(reset.header.stream_id == 1);
+    REQUIRE(reset.payload.size() == 4);
+    CHECK(read_uint32(reset.payload) == static_cast<std::uint32_t>(error_code::cancel));
+
+    send_raw(wire, encode_frame(frame_type::ping, 0, 0, "deadline"));
+    const auto pong = read_peer_frame(wire);
+    REQUIRE(pong.header.type == frame_type::ping);
+    CHECK((pong.header.flags & ack) != 0);
+    CHECK(pong.payload == "deadline");
+    const auto counts = fixture.settled_streams();
+    CHECK(counts.failed_streams == 1);
+    CHECK(counts.completed_streams == 0);
+    fixture.stop();
+    CHECK_FALSE(fixture.error);
+}

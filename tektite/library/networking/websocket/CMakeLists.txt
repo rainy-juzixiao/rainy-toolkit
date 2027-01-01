@@ -42,6 +42,33 @@ if (RAINY_ENABLE_TESTING)
     catch_discover_tests(rainy-toolkit-networking-websocket-unit-test)
 endif ()
 
+if (RAINY_ENABLE_NETWORKING_BENCHMARKS)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../http/benchmarks/http_benchmark_support.hpp
+                   ${CMAKE_CURRENT_BINARY_DIR}/benchmark-include/rainy/networking/http/benchmarks/http_benchmark_support.hpp COPYONLY)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../websocket/benchmarks/websocket_benchmark_support.hpp
+                   ${CMAKE_CURRENT_BINARY_DIR}/benchmark-include/rainy/networking/websocket/benchmarks/websocket_benchmark_support.hpp COPYONLY)
+    set(WEBSOCKET_BENCHMARK_FILES "")
+    rainy_load_flodar_files("${CMAKE_CURRENT_SOURCE_DIR}/benchmarks" ".cc" WEBSOCKET_BENCHMARK_FILES)
+    if (NOT WEBSOCKET_BENCHMARK_FILES)
+        message(FATAL_ERROR "RAINY_ENABLE_NETWORKING_BENCHMARKS is ON but no WebSocket benchmark sources were found.")
+    endif ()
+    add_executable(rainy-toolkit-networking-websocket-benchmark ${WEBSOCKET_BENCHMARK_FILES})
+    target_compile_definitions(rainy-toolkit-networking-websocket-benchmark PRIVATE RAINY_BENCH_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../http/tests/fixtures/")
+    target_include_directories(rainy-toolkit-networking-websocket-benchmark PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/benchmark-include)
+    target_link_libraries(rainy-toolkit-networking-websocket-benchmark
+            PRIVATE benchmark::benchmark_main rainy-toolkit-networking-websocket)
+    if (RAINY_ENABLE_COMPRESSION)
+        find_package(ZLIB REQUIRED)
+        target_link_libraries(rainy-toolkit-networking-websocket-benchmark PRIVATE ZLIB::ZLIB)
+    endif ()
+    if (WIN32)
+        target_link_libraries(rainy-toolkit-networking-websocket-benchmark PRIVATE psapi)
+    endif ()
+    set_target_properties(rainy-toolkit-networking-websocket-benchmark
+            PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    unset(WEBSOCKET_BENCHMARK_FILES)
+endif ()
+
 install(TARGETS rainy-toolkit-networking-websocket EXPORT rainy-toolkit-targets
         RUNTIME DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/bin
         LIBRARY DESTINATION ${RAINY_TOOLKIT_INSTALL_DIR}/lib

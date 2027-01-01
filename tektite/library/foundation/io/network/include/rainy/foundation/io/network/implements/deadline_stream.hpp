@@ -55,6 +55,16 @@ namespace rainy::foundation::io::net::implements {
         void finish_waiting_for_read() noexcept;
         void set_cancel_flag(const core::concurrency::atomic<bool> &cancel) noexcept;
         bool readable() const noexcept;
+#if RAINY_USING_WINDOWS
+        /**
+         * \lang english
+         * @brief Signals the driver's event on read or close. Pass nullptr to detach before releasing the event.
+         *
+         * \lang simp-chinese
+         * @brief 可读或关闭时通知驱动事件。释放事件前传入 nullptr 解除关联。
+         */
+        RAINY_NODISCARD rain_fn notify_readable(void *event) noexcept -> bool;
+#endif
         rain_fn wait_readable(deadline limit, const core::concurrency::atomic<bool> &stop) noexcept -> std::error_code;
         bool reusable() const noexcept;
         bool encrypted() const noexcept;

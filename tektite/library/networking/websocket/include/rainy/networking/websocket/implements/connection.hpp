@@ -38,6 +38,11 @@ namespace rainy::networking::websocket::implements {
         void mark_upgraded(message_channel &channel) noexcept;
         rain_fn set_permessage_deflate(bool enabled) noexcept -> void;
         transport_policy negotiated_transport() const noexcept;
+
+        RAINY_NODISCARD rain_fn negotiated_permessage_deflate() const noexcept -> bool {
+            return is_open() && compression_;
+        }
+
         bool is_open() const noexcept;
         result send(message_type type, core::text::string_view payload);
         result receive(message &out);

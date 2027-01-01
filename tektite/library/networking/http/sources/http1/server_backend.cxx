@@ -270,6 +270,11 @@ namespace rainy::networking::http::http1 {
                 foundation::concurrency::unique_lock lock(mutex);
                 if (!stopping.load() && idle.size() + watching < idle_limit) {
                     idle.push_back({utility::move(stream), foundation::io::net::implements::after(options.idle_timeout)}); // NOLINT
+#if RAINY_USING_WINDOWS
+                    if (listener_loop) {
+                        listener_loop->notify();
+                    }
+#endif
                 }
             }
 
@@ -296,6 +301,22 @@ namespace rainy::networking::http::http1 {
 
             rain_fn listen(listener &source, std::error_code &error) -> void {
                 implements::reactor loop;
+#if RAINY_USING_WINDOWS
+                // Publish and withdraw the listener under the same lock as park().
+                // The registration dies before the event, including during unwinding.
+                struct registration {
+                    server_run &owner;
+
+                    ~registration() {
+                        foundation::concurrency::unique_lock lock(owner.mutex);
+                        owner.listener_loop = nullptr;
+                    }
+                } registered{*this};
+                {
+                    foundation::concurrency::unique_lock lock(mutex);
+                    listener_loop = &loop;
+                }
+#endif
                 loop.start([&] {
                     try {
                         while (!stopping.load()) {
@@ -428,6 +449,9 @@ namespace rainy::networking::http::http1 {
             foundation::concurrency::condition_variable ready;
             core::collections::vector<core::memory::nebula_ptr<connection>> queue;
             core::collections::vector<idle_connection> idle;
+#if RAINY_USING_WINDOWS
+            implements::reactor *listener_loop{};
+#endif
             std::size_t watching{0};
             core::collections::vector<connection *> active;
             core::concurrency::atomic<bool> stopping{false};

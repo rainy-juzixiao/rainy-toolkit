@@ -510,7 +510,9 @@ TEST_CASE("WebSocket H1 permessage-deflate exchanges text, binary, and empty mes
     client_options options;
     options.enable_permessage_deflate = true;
     client agent(options);
+    CHECK_FALSE(agent.negotiated_permessage_deflate());
     REQUIRE(agent.connect(make_url(fixture.port)));
+    CHECK(agent.negotiated_permessage_deflate());
 
     string binary(70000, '\0');
     binary[0] = static_cast<char>(0xff);
@@ -527,6 +529,7 @@ TEST_CASE("WebSocket H1 permessage-deflate exchanges text, binary, and empty mes
     }
     REQUIRE(agent.close());
     CHECK_FALSE(agent.is_open());
+    CHECK_FALSE(agent.negotiated_permessage_deflate());
 }
 
 TEST_CASE("WebSocket H1 client offers, accepts, and uses permessage-deflate", "[websocket-deflate]") {
@@ -1642,6 +1645,7 @@ TEST_CASE("WebSocket without optional compression keeps permessage-deflate inert
     const auto connected = agent.connect(make_url(fixture.port));
     CAPTURE(connected.error().message());
     REQUIRE(connected);
+    CHECK_FALSE(agent.negotiated_permessage_deflate());
     REQUIRE(agent.send(message_type::text, "plain"));
     message reply;
     REQUIRE(agent.receive(reply));
@@ -1662,6 +1666,7 @@ TEST_CASE("WebSocket without optional compression keeps real endpoints working",
     options.enable_permessage_deflate = true;
     client agent(options);
     REQUIRE(agent.connect(make_url(fixture.port)));
+    CHECK_FALSE(agent.negotiated_permessage_deflate());
     REQUIRE(agent.send(message_type::text, "plain"));
     message reply;
     REQUIRE(agent.receive(reply));

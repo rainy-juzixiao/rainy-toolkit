@@ -171,6 +171,10 @@ namespace rainy::networking::websocket {
         return state_ && state_->connection && state_->connection->is_open();
     }
 
+    rain_fn client::negotiated_permessage_deflate() const noexcept -> bool {
+        return state_ && state_->connection && state_->connection->negotiated_permessage_deflate();
+    }
+
     transport_policy client::negotiated_transport() const noexcept {
         return is_open() ? state_->connection->negotiated_transport() : transport_policy::automatic;
     }

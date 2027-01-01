@@ -591,6 +591,13 @@ namespace rainy::foundation::io::net::implements {
         return wait_socket(socket_, POLLIN, limit, &stop, &associated_);
     }
 
+#if RAINY_USING_WINDOWS
+    rain_fn deadline_stream::notify_readable(void *event) noexcept -> bool {
+        // The stream already uses nonblocking sockets. recv re-enables FD_READ notifications.
+        return WSAEventSelect(socket_, event, event ? FD_READ | FD_CLOSE : 0) == 0;
+    }
+#endif
+
     bool deadline_stream::readable() const noexcept {
 #if RAINY_HAS_OPENSSL
         if (tls_ && SSL_pending(static_cast<SSL *>(tls_)) > 0) {

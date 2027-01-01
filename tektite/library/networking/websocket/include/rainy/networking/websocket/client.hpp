@@ -157,6 +157,15 @@ namespace rainy::networking::websocket {
          */
         RAINY_NODISCARD transport_policy negotiated_transport() const noexcept;
 
+        /**
+         * \lang english
+         * @brief Returns true when the open connection negotiated permessage-deflate.
+         *
+         * \lang simp-chinese
+         * @brief 当前打开的连接已协商 permessage-deflate 时返回 true。
+         */
+        RAINY_NODISCARD rain_fn negotiated_permessage_deflate() const noexcept -> bool;
+
     private:
         friend class async_client;
         struct state;

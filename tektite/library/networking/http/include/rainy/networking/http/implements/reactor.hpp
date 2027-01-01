@@ -36,6 +36,10 @@ namespace rainy::networking::http::implements {
         rain_fn advance(bool interrupt_routes = false) -> void;
         RAINY_NODISCARD static rain_fn active() noexcept -> bool;
         static rain_fn suspend() noexcept -> void;
+#if RAINY_USING_WINDOWS
+        RAINY_NODISCARD static rain_fn current_wake() noexcept -> void *;
+        rain_fn notify() const noexcept -> void;
+#endif
         RAINY_NODISCARD static rain_fn submit(operation job, operation failed) -> bool;
         using readiness = bool (*)(void *);
         static rain_fn suspend_until(void *value, readiness ready) noexcept -> bool;

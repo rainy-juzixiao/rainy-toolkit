@@ -197,9 +197,12 @@ namespace rainy::networking::http::http1 {
                 core::text::string body;
                 std::error_code sink_error;
                 auto *sink = select ? (*select)(reply) : nullptr;
+                if (!select && framing == response_framing::content_length) {
+                    implements::reserve_body_hint(body, length, limit_size);
+                }
                 body_sink consume = [&](core::text::string_view bytes) -> std::error_code {
                     if (!select) {
-                        body.append(bytes.data(), bytes.size());
+                        sink_error = implements::append_body(body, bytes, limit_size);
                     } else if (sink) {
                         sink_error = implements::push_body(*sink, bytes);
                     }

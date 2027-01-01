@@ -103,6 +103,8 @@ namespace rainy::networking::http::implements {
             reactor::operation failed;
 
 #if RAINY_USING_WINDOWS
+            net::native_wake owner_wake{};
+
             static rain_fn WINAPI enter(void *) -> VOID {
                 execute();
             }
@@ -215,6 +217,7 @@ namespace rainy::networking::http::implements {
                 running = this;
                 auto hook = net::exchange_wait_hook(pause);
 #if RAINY_USING_WINDOWS
+                owner_wake = wake;
                 auto previous_wake = net::exchange_native_wake(wake);
 #endif
                 resume();
@@ -273,6 +276,18 @@ namespace rainy::networking::http::implements {
     rain_fn reactor::active() noexcept -> bool {
         return running != nullptr;
     }
+
+#if RAINY_USING_WINDOWS
+    rain_fn reactor::current_wake() noexcept -> void * {
+        return running ? running->owner_wake : nullptr;
+    }
+
+    rain_fn reactor::notify() const noexcept -> void {
+        if (state_->wake_event.handle) {
+            SetEvent(state_->wake_event.handle);
+        }
+    }
+#endif
 
     rain_fn reactor::suspend() noexcept -> void {
         session::pause(net::invalid_socket_value, 0, {});
@@ -354,7 +369,16 @@ namespace rainy::networking::http::implements {
             net::drain_native(count || pending ? 0 : timeout);
 #endif
         } else if (!count && timeout && !pending) {
-            foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{timeout});
+#if RAINY_USING_WINDOWS
+            // Suspended protocol drivers have no outstanding IOCP request, but their
+            // network event and outbound queue can both wake this reactor.
+            if (state_->wake_event.handle) {
+                WaitForSingleObject(state_->wake_event.handle, static_cast<DWORD>(timeout));
+            } else
+#endif
+            {
+                foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{timeout});
+            }
         }
         try {
             flush_microtasks();

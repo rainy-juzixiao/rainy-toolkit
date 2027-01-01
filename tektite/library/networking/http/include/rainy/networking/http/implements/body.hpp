@@ -23,6 +23,33 @@
 namespace rainy::networking::http::implements {
     inline constexpr std::size_t body_block_size = 16384;
 
+    // A peer can announce an arbitrarily large body and never send it. Cap speculative storage,
+    // then grow only as bytes arrive. The decoder enforces the wire or decoded limit independently.
+    inline rain_fn reserve_body_hint(core::text::string &body, std::size_t length, std::size_t limit) -> void {
+        constexpr std::size_t max_hint = 1024u * 1024u;
+        if (length && length <= limit) {
+            body.reserve(length < max_hint ? length : max_hint);
+        }
+    }
+
+    inline rain_fn append_body(core::text::string &body, core::text::string_view chunk, std::size_t limit) -> std::error_code {
+        const auto bound = limit < body.max_size() ? limit : body.max_size();
+        if (body.size() > bound || chunk.size() > bound - body.size()) {
+            return std::make_error_code(std::errc::message_size);
+        }
+        if (chunk.empty()) {
+            return {};
+        }
+        const auto needed = body.size() + chunk.size();
+        const auto capacity = body.capacity();
+        if (needed > capacity) {
+            const auto grown = capacity > bound / 2 ? bound : capacity * 2;
+            body.reserve(grown < needed ? needed : grown);
+        }
+        body.append(chunk.data(), chunk.size());
+        return {};
+    }
+
     std::error_code pull_body(body_source &source, core::text::string &buffer, std::size_t maximum) noexcept;
     std::error_code push_body(body_sink &sink, core::text::string_view bytes) noexcept;
 

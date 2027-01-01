@@ -44,6 +44,10 @@ namespace rainy::networking::http::http2 {
         body_source outgoing_source;
         std::size_t received_body{};
         core::container::optional<std::size_t> expected_request_body;
+#if RAINY_USING_WINDOWS
+        // Non-owning, set only while the connection mutex protects a suspended reactor reader.
+        void *reader_wake{};
+#endif
         bool streamed_input{false};
         bool discard_input{false};
         std::error_code input_error;
