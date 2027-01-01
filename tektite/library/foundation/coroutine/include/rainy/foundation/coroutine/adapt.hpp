@@ -17,46 +17,52 @@
 #define RAINY_FOUNDATION_COROUTINE_ADAPT_HPP
 #include <rainy/foundation/concurrency/future.hpp>
 #include <rainy/foundation/coroutine/promise.hpp>
-namespace rainy::foundation::coroutine {
-    namespace implements {
-        template <class T, class Source>
-        promise<T> adapt(Source source) {
-            auto [p, r, j] = promise<T>::make();
-            try {
-                source
-                    .then([r](auto &&...args) {
-                        r(utility::forward<decltype(args)>(args)...);
-                        return 0;
-                    })
-                    .catch_error([j](std::exception_ptr e) {
-                        j(e);
-                        return 0;
-                    });
-            } catch (...) {
-                j(std::current_exception());
-            }
-            return p;
+
+namespace rainy::foundation::coroutine::implements {
+    template <typename Ty, typename Ty1>
+    rain_fn adapt(Ty1 source) -> promise<Ty> {
+        auto [p, r, j] = promise<Ty>::make();
+
+        try {
+            source
+                .then([r](auto &&...args) {
+                    r(utility::forward<decltype(args)>(args)...);
+                    return 0;
+                })
+                .catch_error([j](std::exception_ptr e) {
+                    j(e);
+                    return 0;
+                });
+        } catch (...) {
+            j(std::current_exception());
         }
-    }
-    /**
-     * \lang english
-     * @brief Observes a legacy future without adding a timeout.
-     * \lang simp-chinese
-     * @brief 单向适配旧版异步结果，不引入超时。
-     */
-    template <class T>
-    promise<T> from_monad_future(concurrency::monad_future<T> &&source) {
-        return implements::adapt<T>(utility::move(source));
-    }
-    /**
-     * \lang english
-     * @brief Observes a legacy future without adding a timeout.
-     * \lang simp-chinese
-     * @brief 单向适配旧版异步结果，不引入超时。
-     */
-    template <class T>
-    promise<T> from_monad_future(concurrency::shared_monad_future<T> source) {
-        return implements::adapt<T>(utility::move(source));
+
+        return p;
     }
 }
+
+namespace rainy::foundation::coroutine {
+    /**
+     * \lang english
+     * @brief Observes a legacy future without adding a timeout.
+     * \lang simp-chinese
+     * @brief 单向适配旧版异步结果，不引入超时。
+     */
+    template <typename Ty>
+    rain_fn from_monad_future(concurrency::monad_future<Ty> &&source) -> promise<Ty> {
+        return implements::adapt<Ty>(utility::move(source));
+    }
+
+    /**
+     * \lang english
+     * @brief Observes a legacy future without adding a timeout.
+     * \lang simp-chinese
+     * @brief 单向适配旧版异步结果，不引入超时。
+     */
+    template <typename Ty>
+    rain_fn from_monad_future(concurrency::shared_monad_future<Ty> source) -> promise<Ty> {
+        return implements::adapt<Ty>(utility::move(source));
+    }
+}
+
 #endif

@@ -16,7 +16,26 @@
 #include <catch2/catch_test_macros.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/foundation/coroutine/combinators.hpp>
+
 using namespace rainy::foundation::coroutine;
+
+TEST_CASE("coroutine all preserves by-value deduction for const inputs") {
+    using single_result = promise<rainy::core::container::tuple<int>>;
+    using mixed_result = promise<rainy::core::container::tuple<int, rainy::utility::monostate>>;
+    const auto input = promise<const int>::reject(std::make_exception_ptr(42));
+    static_assert(rainy::type_traits::type_relations::is_same_v<decltype(all(input)), single_result>);
+    static_assert(rainy::type_traits::type_relations::is_same_v<decltype(all(input, promise<void>::resolve())), mixed_result>);
+
+    single_result single = all(input);
+    mixed_result mixed = all(input, promise<void>::resolve());
+    flush();
+
+    REQUIRE(single.is_rejected());
+    REQUIRE(mixed.is_rejected());
+    CHECK_THROWS_AS(single.get(), int);
+    CHECK_THROWS_AS(mixed.get(), int);
+}
+
 TEST_CASE("coroutine combinator boundaries") {
     CHECK(all().is_fulfilled());
     CHECK(all_settled().is_fulfilled());
@@ -34,7 +53,9 @@ TEST_CASE("coroutine combinator boundaries") {
     auto t = any(a);
     auto h = race(a);
     auto k = all_settled(b);
+
     flush();
+
     CHECK(rainy::core::container::get<0>(x.get()) == 1);
     CHECK_FALSE(rainy::core::container::get<1>(y.get()).fulfilled);
     CHECK(z.is_rejected());
@@ -47,6 +68,7 @@ TEST_CASE("coroutine combinator boundaries") {
     CHECK(h.get() == 1);
     CHECK(k.is_fulfilled());
 }
+
 TEST_CASE("coroutine combinators retain order and reject early") {
     auto [a, first, reject] = promise<int>::make();
     auto [b, second, fail] = promise<int>::make();
@@ -57,17 +79,22 @@ TEST_CASE("coroutine combinators retain order and reject early") {
     auto early = all(error, a);
     auto any_value = any(error, b, a);
     auto errors = any(error, error, error);
+
     second(20);
     flush();
+
     REQUIRE(early.is_rejected());
     REQUIRE(values.is_pending());
     REQUIRE(winner.get() == 20);
+
     first(10);
     flush();
+
     CHECK(values.get() == rainy::core::container::make_tuple(10, 20));
     CHECK(any_value.get() == 20);
     CHECK(rainy::core::container::get<0>(mixed.get()).fulfilled);
     CHECK(winner.get() == 20);
+
     try {
         errors.get();
         FAIL("expected aggregate error");
@@ -75,6 +102,7 @@ TEST_CASE("coroutine combinators retain order and reject early") {
         CHECK(e.errors.size() == 3);
     }
 }
+
 TEST_CASE("coroutine example status chain") {
     auto fetch = [] {
         auto [p, resolve, reject] = promise<int>::make();
@@ -82,6 +110,7 @@ TEST_CASE("coroutine example status chain") {
         worker.join();
         return p;
     };
+
     bool ok = false, done = false;
     auto log = fetch()
                    .then([](int code) { return code == 200 ? "ok" : "bad"; })
@@ -89,7 +118,9 @@ TEST_CASE("coroutine example status chain") {
                    .catch_error([](std::exception_ptr e) { std::rethrow_exception(e); })
                    .finally([&] { done = true; });
     auto both = all(fetch(), fetch());
+
     flush();
+
     CHECK(log.is_fulfilled());
     CHECK(ok);
     CHECK(done);

@@ -17,33 +17,41 @@
 #define RAINY_FOUNDATION_COROUTINE_IMPLEMENTS_CALLBACK_HPP
 #include <rainy/core/collections/vector.hpp>
 #include <rainy/core/functional/delegate.hpp>
+
 namespace rainy::foundation::coroutine {
     using rainy::functional::move_only_delegate;
-    namespace implements {
-        // Keep the active batch separate so reentrant posts preserve FIFO order.
-        template <class Callback>
-        class callback_queue {
-            core::collections::vector<Callback> pending, active;
-            std::size_t cursor = 0;
+}
 
-        public:
-            bool empty() const noexcept {
-                return cursor == active.size() && pending.empty();
-            }
-            void push_back(Callback fn) {
-                pending.emplace_back(utility::move(fn));
-            }
-            Callback take() {
-                if (cursor == active.size()) {
-                    active.clear();
-                    active.swap(pending);
-                    cursor = 0;
-                }
-                return utility::move(active[cursor++]);
-            }
-        };
-    }
+namespace rainy::foundation::coroutine::implements {
+    // Keep the active batch separate so reentrant posts preserve FIFO order.
+    template <typename Fx>
+    class callback_queue {
+    public:
+        rain_fn empty() const noexcept -> bool {
+            return cursor == active.size() && pending.empty();
+        }
 
+        rain_fn push_back(Fx fn) -> void {
+            pending.emplace_back(utility::move(fn));
+        }
+
+        rain_fn take() -> Fx {
+            if (cursor == active.size()) {
+                active.clear();
+                active.swap(pending);
+                cursor = 0;
+            }
+
+            return utility::move(active[cursor++]);
+        }
+
+    private:
+        core::collections::vector<Fx> pending, active;
+        std::size_t cursor = 0;
+    };
+}
+
+namespace rainy::foundation::coroutine {
     /**
      * \lang english
      * @brief Schedules continuation callbacks.
@@ -53,20 +61,23 @@ namespace rainy::foundation::coroutine {
     class RAINY_TOOLKIT_API executor {
     public:
         virtual ~executor() = default;
+
         /**
          * \lang english
          * @brief Enqueues a callback exactly once.
          * \lang simp-chinese
          * @brief 将回调加入队列一次。
          */
-        virtual void post(move_only_delegate<void()> callback) = 0;
+        virtual rain_fn post(move_only_delegate<void()> callback) -> void = 0;
     };
+
     /**
      * \lang english
      * @brief Runs work immediately for explicit synchronous use.
      * \lang simp-chinese
      * @brief 仅在显式同步场景中立即执行回调。
      */
-    RAINY_TOOLKIT_API executor &inline_executor() noexcept;
+    RAINY_TOOLKIT_API rain_fn inline_executor() noexcept -> executor &;
 }
+
 #endif
