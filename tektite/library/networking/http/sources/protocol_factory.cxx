@@ -50,6 +50,10 @@ namespace rainy::networking::http::implements {
                         return http1::make_client_backend(options, proxy_routes(options.proxy));
                     case protocol_policy::http_2_only:
                     case protocol_policy::automatic:
+                        if (!http2::validate_options(options.http2)) {
+                            error = std::make_error_code(std::errc::invalid_argument);
+                            return {};
+                        }
                         return http2::make_client_backend(options, proxy_routes(options.proxy));
                     case protocol_policy::http_3_only:
 #if RAINY_HAS_HTTP3

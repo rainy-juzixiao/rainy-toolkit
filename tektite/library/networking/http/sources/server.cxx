@@ -369,6 +369,14 @@ namespace rainy::networking::http {
         return state_->backend ? state_->backend->local_address() : address{};
     }
 
+    rain_fn server::http2_snapshot() const noexcept -> http2_statistics {
+        if (!state_) {
+            return {};
+        }
+        foundation::concurrency::unique_lock lock(state_->mutex);
+        return state_->backend ? state_->backend->http2_snapshot() : http2_statistics{};
+    }
+
     rain_fn server::use(middleware filter) -> server & {
         if (filter) {
             foundation::concurrency::unique_lock lock(state_->mutex);

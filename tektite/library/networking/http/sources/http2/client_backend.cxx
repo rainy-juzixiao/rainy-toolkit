@@ -17,6 +17,7 @@
 #include <rainy/foundation/concurrency/thread.hpp>
 #include <rainy/networking/http/implements/http1/connection.hpp>
 #include <rainy/networking/http/implements/http2/connection.hpp>
+#include <rainy/networking/http/implements/http2/statistics.hpp>
 #include <rainy/networking/http/implements/proxy_env.hpp>
 #include <rainy/networking/http/implements/reactor.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
@@ -24,8 +25,10 @@
 namespace rainy::networking::http::http2 {
     namespace {
         struct connection_driver {
-            connection_driver(core::memory::nebula_ptr<http1::connection> socket, const client_options &options) :
-                wire(utility::move(socket)), session(true, 65536, options.max_response_body_size, options.timeout) {
+            connection_driver(core::memory::nebula_ptr<http1::connection> socket, const client_options &options,
+                              core::memory::shared_ptr<statistics> counters) :
+                wire(utility::move(socket)), stats(utility::move(counters)),
+                session(true, 65536, options.max_response_body_size, options.timeout, false, false, 0, options.http2, stats.get()) {
                 worker.start([this] {
                     // The connection outlives the request that dialled it and
                     // can subsequently serve both sync and async streams.
@@ -52,6 +55,7 @@ namespace rainy::networking::http::http2 {
             }
 
             core::memory::nebula_ptr<http1::connection> wire;
+            core::memory::shared_ptr<statistics> stats;
             connection session;
             foundation::concurrency::thread worker;
         };
@@ -81,7 +85,8 @@ namespace rainy::networking::http::http2 {
         public:
             client_backend(client_options options, implements::proxy_routes routes) :
                 options_(utility::move(options)), proxies_(utility::move(routes)),
-                http1_(http1::make_client_backend(http1_options(options_), proxies_)) {
+                http1_(http1::make_client_backend(http1_options(options_), proxies_)),
+                statistics_(core::memory::make_shared<statistics>()) {
             }
 
             result send(const request &message, const implements::deadline limit) override {
@@ -139,6 +144,10 @@ namespace rainy::networking::http::http2 {
                 return version_.load();
             }
 
+            rain_fn http2_snapshot() const noexcept -> http2_statistics override {
+                return statistics_->snapshot();
+            }
+
         private:
             static client_options http1_options(client_options options) {
                 options.protocol = protocol_policy::http_1_1_only;
@@ -165,8 +174,8 @@ namespace rainy::networking::http::http2 {
                 return entry;
             }
 
-            core::memory::shared_ptr<connection_driver> dial(const endpoint &origin, const request_target &target, const bool forced,
-                                                             const implements::deadline limit, bool &fallback, std::error_code &error) {
+            rain_fn dial(const endpoint &origin, const request_target &target, const bool forced, const implements::deadline limit,
+                         bool &fallback, std::error_code &error) -> core::memory::shared_ptr<connection_driver> {
                 const auto *proxy = proxies_.select(origin.scheme, origin.host, origin.port);
                 if (proxy && origin.scheme != "https") {
                     error = std::make_error_code(std::errc::protocol_not_supported);
@@ -212,13 +221,11 @@ namespace rainy::networking::http::http2 {
                     return {};
 #endif
                 }
-                return core::memory::make_shared<connection_driver>(utility::move(wire), options_);
+                return core::memory::make_shared<connection_driver>(utility::move(wire), options_, statistics_);
             }
 
-            core::memory::shared_ptr<connection_driver> connection_for(endpoint &origin, const request_target &target,
-                                                                       const bool forced,
-                                                                       const implements::deadline limit, bool &fallback,
-                                                                       std::error_code &error) {
+            rain_fn connection_for(endpoint &origin, const request_target &target, const bool forced, const implements::deadline limit,
+                                   bool &fallback, std::error_code &error) -> core::memory::shared_ptr<connection_driver> {
                 {
                     foundation::concurrency::unique_lock lock(origin.mutex);
                     const auto ready = [&] { return !origin.connecting; };
@@ -263,6 +270,7 @@ namespace rainy::networking::http::http2 {
             const client_options options_;
             const implements::proxy_routes proxies_;
             core::memory::nebula_ptr<implements::client_backend> http1_;
+            core::memory::shared_ptr<statistics> statistics_;
             foundation::concurrency::mutex mutex_;
             core::collections::vector<core::memory::shared_ptr<endpoint>> endpoints_;
             core::concurrency::atomic<http_version> version_{http_version::http_1_1};

@@ -130,6 +130,14 @@ namespace rainy::networking::http {
          * 重新匹配 Cookie；原始请求中显式设置的 Cookie 优先；跨源重定向绝不转发原来的 Cookie 或 Authorization。
          */
         bool enable_cookies{false};
+        /**
+         * \lang english
+         * @brief Tunes the HTTP/2 SETTINGS advertised by connections of this client.
+         *
+         * \lang simp-chinese
+         * @brief 调整此客户端连接公布的 HTTP/2 SETTINGS。
+         */
+        http2_options http2{};
     };
 
     /**
@@ -298,6 +306,15 @@ namespace rainy::networking::http {
          * @brief 清除此客户端保存的全部 Cookie。
          */
         rain_fn clear_cookies() noexcept -> void;
+
+        /**
+         * \lang english
+         * @brief Takes a snapshot of HTTP/2 statistics owned by this client. Other clients are not included.
+         *
+         * \lang simp-chinese
+         * @brief 获取此客户端持有的 HTTP/2 统计快照，不包含其他客户端。
+         */
+        rain_fn http2_snapshot() const noexcept -> http2_statistics;
 
 #if RAINY_HAS_CXX20
         rain_fn async_send(request message) -> async_result;

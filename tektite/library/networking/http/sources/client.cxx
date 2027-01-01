@@ -478,6 +478,13 @@ namespace rainy::networking::http {
             state_->cookies.clear();
         }
     }
+
+    rain_fn client::http2_snapshot() const noexcept -> http2_statistics {
+        if (!state_ || !state_->backend) {
+            return {};
+        }
+        return state_->backend->http2_snapshot();
+    }
 }
 
 #if RAINY_HAS_CXX20

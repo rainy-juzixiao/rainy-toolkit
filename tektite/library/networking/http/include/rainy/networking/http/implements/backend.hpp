@@ -40,6 +40,10 @@ namespace rainy::networking::http::implements {
         virtual result send(const request &message, select_body_sink &select, deadline limit) = 0;
         virtual void close_idle() noexcept = 0;
         virtual http_version negotiated_version() const noexcept = 0;
+
+        virtual rain_fn http2_snapshot() const noexcept -> http2_statistics {
+            return {};
+        }
     };
 
     class server_backend {
@@ -49,6 +53,10 @@ namespace rainy::networking::http::implements {
         virtual address local_address() const noexcept = 0;
         virtual std::error_code serve(request_dispatch dispatch) = 0;
         virtual void stop() noexcept = 0;
+
+        virtual rain_fn http2_snapshot() const noexcept -> http2_statistics {
+            return {};
+        }
     };
 
     class protocol_factory {

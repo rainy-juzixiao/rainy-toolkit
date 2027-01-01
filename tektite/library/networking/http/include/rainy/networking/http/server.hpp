@@ -107,6 +107,14 @@ namespace rainy::networking::http {
          * @brief 可压缩的缓冲正文最小字节数。流式源跳过此大小检查。
          */
         std::size_t compression_min_size{1024};
+        /**
+         * \lang english
+         * @brief Tunes the HTTP/2 SETTINGS advertised by connections of this server.
+         *
+         * \lang simp-chinese
+         * @brief 调整此服务端连接公布的 HTTP/2 SETTINGS。
+         */
+        http2_options http2{};
     };
 }
 
@@ -280,6 +288,15 @@ namespace rainy::networking::http {
          * @brief 返回已绑定的地址。
          */
         RAINY_NODISCARD address local_address() const noexcept;
+
+        /**
+         * \lang english
+         * @brief Takes a snapshot of HTTP/2 statistics owned by this server. Other servers are not included.
+         *
+         * \lang simp-chinese
+         * @brief 获取此服务端持有的 HTTP/2 统计快照，不包含其他服务端。
+         */
+        rain_fn http2_snapshot() const noexcept -> http2_statistics;
 
         /**
          * \lang english

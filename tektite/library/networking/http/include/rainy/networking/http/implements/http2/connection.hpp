@@ -21,10 +21,15 @@
 #include <rainy/networking/http/implements/http2/stream_channel.hpp>
 
 namespace rainy::networking::http::http2 {
+    struct statistics;
+
+    rain_fn validate_options(const http2_options &options) noexcept -> bool;
+
     class RAINY_TOOLKIT_API connection {
     public:
         connection(bool client, std::size_t header_limit, std::size_t body_limit, std::chrono::milliseconds request_timeout,
-                   bool preface_received = false, bool enable_connect = false, std::size_t response_limit = 0);
+                   bool preface_received = false, bool enable_connect = false, std::size_t response_limit = 0,
+                   http2_options options = http2_options{}, statistics *counters = nullptr);
         ~connection();
         connection(const connection &) = delete;
         connection &operator=(const connection &) = delete;
@@ -42,18 +47,19 @@ namespace rainy::networking::http::http2 {
         bool closed() const noexcept;
         void stop() noexcept;
         rain_fn fail_start(std::error_code error) noexcept -> void;
-        std::error_code run(foundation::io::net::implements::deadline_stream &wire, const core::concurrency::atomic<bool> *shutdown = nullptr,
-                 std::chrono::milliseconds grace = std::chrono::milliseconds{0}) noexcept;
+        rain_fn run(foundation::io::net::implements::deadline_stream &wire, const core::concurrency::atomic<bool> *shutdown = nullptr,
+                    std::chrono::milliseconds grace = std::chrono::milliseconds{0}) noexcept -> std::error_code;
         void dispatch(const implements::request_dispatch &handler);
 
     private:
         friend class stream_channel;
-        result send_body(const request &message, implements::select_body_sink *select, implements::deadline limit);
+        rain_fn send_body(const request &message, implements::select_body_sink *select, implements::deadline limit) -> result;
         struct state;
         core::memory::nebula_ptr<state> state_;
     };
 
     core::memory::nebula_ptr<implements::client_backend> make_client_backend(client_options options, implements::proxy_routes routes);
-    core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error);
+    rain_fn make_server_backend(server_options options, std::error_code &error)
+        -> core::memory::nebula_ptr<implements::server_backend>;
 }
 #endif

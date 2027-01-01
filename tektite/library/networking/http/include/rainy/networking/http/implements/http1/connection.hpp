@@ -72,8 +72,8 @@ namespace rainy::networking::http::http1 {
     using multiplexed_dispatch = bool (*)(foundation::io::net::implements::deadline_stream &wire,
                                           core::memory::shared_ptr<implements::request_dispatch> dispatcher,
                                           const server_options &options, const core::concurrency::atomic<bool> &shutdown,
-                                          bool preface_received);
-    core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error,
-                                                                             multiplexed_dispatch multiplex = nullptr);
+                                          bool preface_received, void *context);
+    rain_fn make_server_backend(server_options options, std::error_code &error, multiplexed_dispatch multiplex = nullptr,
+                                void *multiplex_context = nullptr) -> core::memory::nebula_ptr<implements::server_backend>;
 }
 #endif

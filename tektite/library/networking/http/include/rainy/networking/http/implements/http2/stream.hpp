@@ -64,6 +64,8 @@ namespace rainy::networking::http::http2 {
         bool handling{false};
         bool completed{false};
         bool cancelled{false};
+        bool active_counted{false};
+        bool end_pending{false};
 
         bool can_send() const noexcept;
         bool can_receive() const noexcept;

@@ -83,9 +83,10 @@ namespace rainy::networking::http::http1 {
 
         struct server_run {
             server_run(server_options configuration, core::memory::shared_ptr<foundation::io::net::ssl::context> tls_context,
-                       implements::request_dispatch dispatcher, const multiplexed_dispatch alternative) :
+                       implements::request_dispatch dispatcher, const multiplexed_dispatch alternative, void *alternative_context) :
                 options(utility::move(configuration)), tls(utility::move(tls_context)),
-                dispatch(core::memory::make_shared<implements::request_dispatch>(utility::move(dispatcher))), multiplex(alternative) {
+                dispatch(core::memory::make_shared<implements::request_dispatch>(utility::move(dispatcher))), multiplex(alternative),
+                multiplex_context(alternative_context) {
                 active.reserve(worker_count * (idle_limit + 1));
                 queue.reserve(queue_limit);
                 idle.reserve(idle_limit);
@@ -101,7 +102,7 @@ namespace rainy::networking::http::http1 {
                 ready.notify_all();
             }
 
-            connection_action handle(connection &stream) const {
+            rain_fn handle(connection &stream) const -> connection_action {
                 stream.set_cancel_flag(force);
                 stream.set_deadline(foundation::io::net::implements::after(options.request_timeout));
                 if (tls && !stream.encrypted()) {
@@ -115,14 +116,16 @@ namespace rainy::networking::http::http1 {
                 if (tls) {
                     const auto protocol = stream.negotiated_protocol();
                     if (protocol == "h2") {
-                        return multiplex && multiplex(stream, dispatch, options, stopping, false)
-                                   ? connection_action::close : connection_action::abort;
+                        return multiplex && multiplex(stream, dispatch, options, stopping, false, multiplex_context)
+                                   ? connection_action::close
+                                   : connection_action::abort;
                     }
                     if (options.protocol == protocol_policy::http_2_only || (!protocol.empty() && protocol != "http/1.1")) {
                         return connection_action::abort;
                     }
                 } else if (options.protocol == protocol_policy::http_2_only) {
-                    return multiplex(stream, dispatch, options, stopping, false) ? connection_action::close : connection_action::abort;
+                    return multiplex(stream, dispatch, options, stopping, false, multiplex_context) ? connection_action::close
+                                                                                                    : connection_action::abort;
                 }
                 stream.set_request_deadline(foundation::io::net::implements::after(options.idle_timeout), options.request_timeout,
                                             stopping);
@@ -147,8 +150,8 @@ namespace rainy::networking::http::http1 {
                     }
                     if (prefix == preface) {
                         stream.finish_waiting_for_request();
-                        return multiplex(stream, dispatch, options, stopping, true) ? connection_action::close
-                                                                                    : connection_action::abort;
+                        return multiplex(stream, dispatch, options, stopping, true, multiplex_context) ? connection_action::close
+                                                                                                       : connection_action::abort;
                     }
                 }
                 const auto head = stream.input.head(stream, error, options.max_request_header_size, prefix);
@@ -420,6 +423,7 @@ namespace rainy::networking::http::http1 {
             const core::memory::shared_ptr<foundation::io::net::ssl::context> tls;
             const core::memory::shared_ptr<implements::request_dispatch> dispatch;
             const multiplexed_dispatch multiplex;
+            void *const multiplex_context;
             foundation::concurrency::mutex mutex;
             foundation::concurrency::condition_variable ready;
             core::collections::vector<core::memory::nebula_ptr<connection>> queue;
@@ -436,8 +440,9 @@ namespace rainy::networking::http::http1 {
         class server_backend final : public implements::server_backend {
         public:
             server_backend(server_options options, core::memory::shared_ptr<foundation::io::net::ssl::context> tls,
-                           const multiplexed_dispatch alternative) :
-                options_(utility::move(options)), tls_(utility::move(tls)), multiplex_(alternative) {
+                           const multiplexed_dispatch alternative, void *alternative_context) :
+                options_(utility::move(options)), tls_(utility::move(tls)), multiplex_(alternative),
+                multiplex_context_(alternative_context) {
             }
 
             std::error_code bind(const address &requested) override {
@@ -453,7 +458,7 @@ namespace rainy::networking::http::http1 {
                 return bound_;
             }
 
-            std::error_code serve(implements::request_dispatch dispatch) override {
+            rain_fn serve(implements::request_dispatch dispatch) -> std::error_code override {
                 core::memory::shared_ptr<server_run> run;
                 {
                     foundation::concurrency::unique_lock lock(mutex_);
@@ -463,7 +468,8 @@ namespace rainy::networking::http::http1 {
                     if (!listener_.is_open()) {
                         return std::make_error_code(std::errc::not_connected);
                     }
-                    run = core::memory::make_shared<server_run>(options_, tls_, utility::move(dispatch), multiplex_);
+                    run =
+                        core::memory::make_shared<server_run>(options_, tls_, utility::move(dispatch), multiplex_, multiplex_context_);
                     run_ = run;
                 }
 
@@ -549,6 +555,7 @@ namespace rainy::networking::http::http1 {
             const server_options options_;
             const core::memory::shared_ptr<foundation::io::net::ssl::context> tls_;
             const multiplexed_dispatch multiplex_;
+            void *const multiplex_context_;
             mutable foundation::concurrency::mutex mutex_;
             listener listener_;
             address bound_;
@@ -556,8 +563,8 @@ namespace rainy::networking::http::http1 {
         };
     }
 
-    core::memory::nebula_ptr<implements::server_backend> make_server_backend(server_options options, std::error_code &error,
-                                                                             multiplexed_dispatch multiplex) {
+    rain_fn make_server_backend(server_options options, std::error_code &error, multiplexed_dispatch multiplex,
+                                void *multiplex_context) -> core::memory::nebula_ptr<implements::server_backend> {
         error.clear();
         if (options.protocol != protocol_policy::automatic && options.protocol != protocol_policy::http_1_1_only &&
             (!multiplex || options.protocol != protocol_policy::http_2_only)) {
@@ -589,6 +596,6 @@ namespace rainy::networking::http::http1 {
             return {};
 #endif
         }
-        return core::memory::make_nebula<server_backend>(utility::move(options), utility::move(tls), multiplex);
+        return core::memory::make_nebula<server_backend>(utility::move(options), utility::move(tls), multiplex, multiplex_context);
     }
 }
