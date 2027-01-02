@@ -21,6 +21,7 @@
 #include <rainy/networking/http/implements/http3/frames.hpp>
 #include <rainy/networking/http/implements/url_parts.hpp>
 
+#include <cstdio>
 #include <limits>
 
 namespace rainy::networking::http::http3 {
@@ -491,8 +492,15 @@ namespace rainy::networking::http::http3 {
     std::error_code connection::flush() {
         std::uint8_t packet[1350];
         const auto now = timestamp();
-        bool transmitted = false;
+        const auto quantum = ngtcp2_conn_get_send_quantum2(quic_);
+        const auto datagram_size = (core::algorithm::min) (sizeof(packet), ngtcp2_conn_get_path_max_tx_udp_payload_size2(quic_));
+        std::size_t transmitted_bytes = 0;
+        std::size_t transmitted_packets = 0;
+
         for (int iteration = 0; iteration < 32; ++iteration) {
+            if (transmitted_bytes && (transmitted_bytes >= quantum || quantum - transmitted_bytes < datagram_size)) {
+                break;
+            }
             nghttp3_vec http_data[8];
             ngtcp2_vec quic_data[8];
             std::int64_t id = -1;
@@ -529,10 +537,18 @@ namespace rainy::networking::http::http3 {
             if (const auto sent = socket_.send({reinterpret_cast<const char *>(packet), static_cast<std::size_t>(count)}, peer_)) {
                 return failure_ = sent;
             }
-            transmitted = true;
+            transmitted_bytes += static_cast<std::size_t>(count);
+            ++transmitted_packets;
         }
-        if (transmitted) {
-            ngtcp2_conn_update_pkt_tx_time(quic_, now);
+
+        ngtcp2_conn_update_pkt_tx_time(quic_, now);
+        if (diagnostics_) {
+            last_send_quantum_ = quantum;
+            if (transmitted_packets) {
+                ++send_batches_;
+                peak_batch_packets_ = (core::algorithm::max) (peak_batch_packets_, transmitted_packets);
+                peak_batch_bytes_ = (core::algorithm::max) (peak_batch_bytes_, transmitted_bytes);
+            }
         }
         for (const auto &item: streams_) {
             if (item->output_error && !item->closed && !item->reset_sent) {
@@ -540,6 +556,24 @@ namespace rainy::networking::http::http3 {
             }
         }
         return {};
+    }
+
+    rain_fn connection::trace_timeout(const char *phase, const stream *item) const noexcept -> void {
+        if (!diagnostics_ || !quic_) {
+            return;
+        }
+
+        ngtcp2_conn_info info{};
+        ngtcp2_conn_get_conn_info2(quic_, &info);
+        std::fprintf(stderr,
+                     "[rainy HTTP/3] %s timeout phase=%s stream=%lld read=%zu written=%zu "
+                     "batches=%zu peak_packets=%zu peak_bytes=%zu quantum=%zu expiry_events=%zu "
+                     "sent=%llu received=%llu lost=%llu in_flight=%llu pto_ns=%llu\n",
+                     client_ ? "client" : "server", phase, static_cast<long long>(item ? item->id : -1), item ? item->read_bytes : 0,
+                     item ? item->written : 0, send_batches_, peak_batch_packets_, peak_batch_bytes_, last_send_quantum_,
+                     expiry_events_, static_cast<unsigned long long>(info.pkt_sent), static_cast<unsigned long long>(info.pkt_recv),
+                     static_cast<unsigned long long>(info.pkt_lost), static_cast<unsigned long long>(info.bytes_in_flight),
+                     static_cast<unsigned long long>(ngtcp2_conn_get_pto2(quic_)));
     }
 
     void connection::begin_shutdown() {
@@ -573,6 +607,9 @@ namespace rainy::networking::http::http3 {
         }
         const auto now = timestamp();
         if (ngtcp2_conn_get_expiry(quic_) <= now) {
+            if (diagnostics_) {
+                ++expiry_events_;
+            }
             if (const auto expired = ngtcp2_conn_handle_expiry(quic_, now)) {
                 return fail(expired);
             }
@@ -603,6 +640,12 @@ namespace rainy::networking::http::http3 {
     }
 
     void connection::reset(stream &item, std::error_code reason, std::uint64_t code) {
+        if (reason == std::errc::timed_out && !item.reset_sent) {
+            const auto *phase = client_ ? (item.final_headers ? "response-body" : "request/headers")
+                                        : (item.input_end ? "response/ack" : "request-body");
+            trace_timeout(phase, &item);
+        }
+
         item.error = reason;
         item.discard = true;
         if (!item.closed && !item.reset_sent) {
@@ -647,6 +690,9 @@ namespace rainy::networking::http::http3 {
         foundation::concurrency::unique_lock lock(mutex_);
         while (!http_ || !ngtcp2_conn_get_handshake_completed(quic_)) {
             if (const auto advanced = yield_step(limit, lock)) {
+                if (advanced == std::errc::timed_out) {
+                    trace_timeout("handshake");
+                }
                 return advanced;
             }
         }
@@ -686,6 +732,9 @@ namespace rainy::networking::http::http3 {
                 return fail(open);
             }
             if (const auto advanced = yield_step(limit, lock)) {
+                if (advanced == std::errc::timed_out) {
+                    trace_timeout("stream-open");
+                }
                 return advanced;
             }
         }

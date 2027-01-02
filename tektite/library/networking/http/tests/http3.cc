@@ -272,6 +272,40 @@ TEST_CASE("HTTP/3 request deadlines reset the stream and automatic stays on TCP"
     server.stop();
 }
 
+TEST_CASE("HTTP/3 streaming deadline does not replay a request or extend the timeout", "[http3]") {
+    std::size_t calls = 0;
+    running_server server;
+    server.service.get("/", [](const request &) { return response{}.body("ok"); });
+    server.service.post("/stream", [&](const request &message) {
+        ++calls;
+        const auto read = message.read_body([](string_view) -> std::error_code { return {}; });
+        return read ? response{}.source(generate(128 * 1024, 'd')) : response::error();
+    });
+    server.start();
+
+    auto options = client_config();
+    options.timeout = std::chrono::seconds{2};
+    client agent(server.url(), options);
+    REQUIRE(agent.get("/"));
+
+    request upload("POST", request_target{}.path("/stream"));
+    upload.source(generate(128 * 1024, 'u'));
+    std::size_t received = 0;
+    const auto timed_out = agent.send(upload, [&](string_view chunk) -> std::error_code {
+        if (received == 0) {
+            rainy::foundation::concurrency::this_thread::sleep_for(std::chrono::milliseconds{2100});
+        }
+        received += chunk.size();
+        return {};
+    });
+
+    CHECK(received > 0);
+    CHECK(timed_out.error() == std::errc::timed_out);
+    CHECK(agent.get("/"));
+    server.stop();
+    CHECK(calls == 1);
+}
+
 TEST_CASE("An unanswered HTTP/3 handshake respects the client deadline", "[http3]") {
     using rainy::foundation::io::net::ip::address_v4;
     using rainy::foundation::io::net::ip::udp;

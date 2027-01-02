@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <cstdio>
+#include <rainy/core/algorithm/minmax.hpp>
 #include <rainy/core/concurrency/atomic.hpp>
 #include <rainy/foundation/concurrency/condition_variable.hpp>
 #include <rainy/foundation/concurrency/thread.hpp>
@@ -55,7 +57,12 @@ namespace rainy::networking::http::http3 {
                 foundation::concurrency::unique_lock lock(mutex);
                 if (inbox.size() < packet_limit) {
                     inbox.push_back(utility::move(packet));
+                    if (diagnostics) {
+                        peak_inbox = (core::algorithm::max) (peak_inbox, inbox.size());
+                    }
                     ready.notify_one();
+                } else if (diagnostics) {
+                    ++dropped_packets;
                 }
             }
 
@@ -77,6 +84,10 @@ namespace rainy::networking::http::http3 {
                     } catch (...) {
                         session.close(NGHTTP3_H3_INTERNAL_ERROR);
                     }
+                    if (diagnostics) {
+                        foundation::concurrency::unique_lock lock(mutex);
+                        std::fprintf(stderr, "[rainy HTTP/3] server inbox peak=%zu dropped=%zu\n", peak_inbox, dropped_packets);
+                    }
                     finished.store(true);
                 });
             }
@@ -87,6 +98,9 @@ namespace rainy::networking::http::http3 {
             foundation::concurrency::mutex mutex;
             foundation::concurrency::condition_variable ready;
             core::collections::vector<string> inbox;
+            const bool diagnostics = diagnostics_enabled();
+            std::size_t peak_inbox{};
+            std::size_t dropped_packets{};
             connection session;
             std::error_code initialization;
             core::concurrency::atomic<bool> finished{false};

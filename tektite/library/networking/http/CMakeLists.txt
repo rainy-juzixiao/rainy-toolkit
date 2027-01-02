@@ -164,7 +164,8 @@ if (RAINY_ENABLE_TESTING)
     rainy_load_flodar_files("${CMAKE_CURRENT_SOURCE_DIR}/tests" ".cc" HTTP_TEST_FILES)
     add_executable(rainy-toolkit-networking-http-unit-test ${HTTP_TEST_FILES})
     target_link_libraries(rainy-toolkit-networking-http-unit-test PRIVATE Catch2::Catch2WithMain rainy-toolkit-networking-http)
-    catch_discover_tests(rainy-toolkit-networking-http-unit-test)
+    catch_discover_tests(rainy-toolkit-networking-http-unit-test
+            PROPERTIES ENVIRONMENT "RAINY_HTTP3_DIAGNOSTICS=1")
     set_target_properties(rainy-toolkit-networking-http-unit-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     unset(HTTP_TEST_FILES)
 

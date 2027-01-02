@@ -82,6 +82,7 @@ namespace rainy::networking::http::http3 {
     std::error_code configure_ssl(SSL *ssl, const client_tls_options &options, const core::text::string &host);
     bool verify_ssl_name(SSL *ssl, const core::text::string &name) noexcept;
     address public_address(const udp_address &value);
+    rain_fn diagnostics_enabled() noexcept -> bool;
     ngtcp2_tstamp timestamp() noexcept;
     ngtcp2_duration duration(std::chrono::milliseconds interval) noexcept;
     bool random_bytes(std::uint8_t *bytes, std::size_t size) noexcept;

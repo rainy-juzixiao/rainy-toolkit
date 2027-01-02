@@ -56,6 +56,7 @@ namespace rainy::networking::http::http3 {
         std::error_code flush();
         std::error_code yield_step(implements::deadline limit, io_lock &lock);
         void begin_shutdown();
+        rain_fn trace_timeout(const char *phase, const stream *item = nullptr) const noexcept -> void;
         std::error_code fail(int code);
         stream *find(std::int64_t id) noexcept;
         stream &add(std::int64_t id);
@@ -88,6 +89,13 @@ namespace rainy::networking::http::http3 {
         bool going_away_{};
         bool close_sent_{};
         std::uint64_t close_code_{NGHTTP3_H3_GENERAL_PROTOCOL_ERROR};
+
+        const bool diagnostics_ = diagnostics_enabled();
+        std::size_t send_batches_{};
+        std::size_t peak_batch_packets_{};
+        std::size_t peak_batch_bytes_{};
+        std::size_t last_send_quantum_{};
+        std::size_t expiry_events_{};
     };
 
     core::memory::nebula_ptr<implements::client_backend> make_client_backend(const client_options &options, std::error_code &error);

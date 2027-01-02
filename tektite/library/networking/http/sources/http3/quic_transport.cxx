@@ -18,6 +18,7 @@
 #include <rainy/foundation/io/network/implements/deadline_stream.hpp>
 #include <rainy/networking/http/implements/http3/quic_transport.hpp>
 
+#include <cstdlib>
 #include <openssl/rand.h>
 #include <openssl/x509v3.h>
 #if !RAINY_USING_WINDOWS
@@ -265,6 +266,14 @@ namespace rainy::networking::http::http3 {
         const bool ip = ::inet_pton(AF_INET, name.c_str(), bytes) == 1 || ::inet_pton(AF_INET6, name.c_str(), bytes) == 1;
         auto *peer = const_cast<X509 *>(certificate);
         return (ip ? X509_check_ip_asc(peer, name.c_str(), 0) : X509_check_host(peer, name.c_str(), name.size(), 0, nullptr)) == 1;
+    }
+
+    rain_fn diagnostics_enabled() noexcept -> bool {
+        static const bool enabled = [] {
+            const auto *value = std::getenv("RAINY_HTTP3_DIAGNOSTICS");
+            return value && value[0] == '1' && value[1] == '\0';
+        }();
+        return enabled;
     }
 
     ngtcp2_tstamp timestamp() noexcept {
