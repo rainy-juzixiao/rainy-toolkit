@@ -361,10 +361,10 @@ namespace rainy::core::layer {
 
 #define RAINY_ATOMIC_DISPATCH_ISO_VOLATILE_STORE(FUNC, order, ...)                                                                    \
     rainy_assume(address);                                                                                                            \
-    FUNC(__VA_ARGS__);                                                                                                                \
     if (order == memory_order_release || order == memory_order_seq_cst) {                                                             \
-        write_barrier();                                                                                                              \
+        read_write_barrier();                                                                                                         \
     }                                                                                                                                 \
+    FUNC(__VA_ARGS__);                                                                                                                \
     if (order == memory_order_seq_cst) {                                                                                              \
         read_write_barrier();                                                                                                         \
     }

@@ -19,6 +19,7 @@
 #include <rainy/foundation/concurrency/mutex.hpp>
 
 #include <array>
+#include <cerrno>
 #include <queue>
 #include <sys/event.h>
 #include <sys/time.h>

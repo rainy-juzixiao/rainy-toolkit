@@ -17,6 +17,7 @@
 #include <rainy/foundation/io/io_context.hpp>
 
 #include <fcntl.h>
+#include <cerrno>
 #include <liburing.h>
 #include <sys/stat.h>
 #include <unistd.h>

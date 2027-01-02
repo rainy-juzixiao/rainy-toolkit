@@ -15,6 +15,7 @@
  */
 #include <rainy/foundation/io/filesystem/iterator.hpp>
 #include <rainy/foundation/io/filesystem/operations.hpp>
+#include <cerrno>
 #include <stack>
 
 #if RAINY_USING_WINDOWS

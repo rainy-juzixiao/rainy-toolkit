@@ -1,6 +1,7 @@
 #include <rainy/core/platform.hpp>
 #include <rainy/core/layer.hpp>
 
+#include <cerrno>
 #include <sys/random.h>
 #include <sys/sysinfo.h>
 #include <unistd.h>

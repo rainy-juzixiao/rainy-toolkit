@@ -359,7 +359,11 @@ namespace rainy::core::memory {
 
         template <size_type N>
         RAINY_CONSTEXPR20 nebula_ptr &operator=(element_type (*arr)[N]) {
-            this->template reset<N>(*arr);
+            if (arr) {
+                this->reset(*arr, N);
+            } else {
+                this->reset(nullptr, 0);
+            }
             return *this;
         }
 

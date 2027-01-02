@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <rainy/foundation/io/filesystem/operations.hpp>
+#include <cerrno>
 
 #define RAINY_FILESYSTEM_EXCEPTION_EDITION_IMPL(impl, ...)                                                                            \
     {                                                                                                                                 \

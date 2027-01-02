@@ -18,6 +18,7 @@
 #if RAINY_HAS_OPENSSL
 #include <rainy/foundation/io/network/implements/alpn_protocols.hpp>
 #include <cstring>
+#include <cerrno>
 #include <fcntl.h>
 #include <iostream>
 #include <openssl/err.h>
@@ -441,6 +442,12 @@ namespace rainy::foundation::io::net::implements {
 
         alpn_protocols alpn_;
         core::collections::vector<text::string> verify_paths_;
+    };
+
+    struct ssl_context_deleter {
+        void operator()(SSL_CTX *context) const noexcept {
+            SSL_CTX_free(context);
+        }
     };
 
     class ssl_stream_impl final : public ssl_stream_impl_base {
@@ -1199,7 +1206,7 @@ namespace rainy::foundation::io::net::implements {
         }
 
         SSL *ssl_{nullptr};
-        core::memory::nebula_ptr<SSL_CTX, decltype([](SSL_CTX *p) { SSL_CTX_free(p); })> owned_ctx_;
+        core::memory::nebula_ptr<SSL_CTX, ssl_context_deleter> owned_ctx_;
         native_socket_t socket_fd_{invalid_socket_value};
         ssl_context_impl *pending_ctx_{nullptr};
         bool is_server_{false};

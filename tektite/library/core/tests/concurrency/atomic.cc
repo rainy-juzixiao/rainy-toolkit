@@ -821,6 +821,50 @@ TEST_CASE("multithreaded atomic_flag spinlock", "[atomic][atomic-flag][multithre
     REQUIRE(counter == thread_count * iterations);
 }
 
+TEST_CASE("atomic_flag release/acquire protects shared state", "[atomic][atomic-flag][multithread]") {
+    atomic_flag lock;
+    std::uint64_t checksum = 0;
+    std::uint64_t updates = 0;
+    constexpr int thread_count = 8;
+    constexpr int iterations = 4000;
+    std::vector<std::thread> pool;
+    pool.reserve(thread_count);
+    for (int i = 0; i < thread_count; ++i) {
+        pool.emplace_back([&lock, &checksum, &updates, iterations] {
+            for (int j = 0; j < iterations; ++j) {
+                while (lock.test_and_set(memory_order::acquire)) {
+                }
+                checksum += updates + 1;
+                ++updates;
+                lock.clear(memory_order::release);
+            }
+        });
+    }
+    for (auto &thread : pool) {
+        thread.join();
+    }
+
+    REQUIRE(updates == thread_count * iterations);
+    REQUIRE(checksum == (updates * (updates + 1)) / 2);
+}
+
+TEST_CASE("atomic_flag release/acquire publishes message", "[atomic][atomic-flag][multithread]") {
+    atomic_flag ready;
+    ready.test_and_set(memory_order::relaxed);
+    int message = 0;
+
+    std::thread writer([&ready, &message] {
+        message = 42;
+        ready.clear(memory_order::release);
+    });
+
+    while (ready.test_and_set(memory_order::acquire)) {
+    }
+    const int observed = message;
+    writer.join();
+    REQUIRE(observed == 42);
+}
+
 TEST_CASE("multithreaded cas counter", "[atomic][multithread]") {
     atomic<int> counter{0};
     constexpr int thread_count = 4;

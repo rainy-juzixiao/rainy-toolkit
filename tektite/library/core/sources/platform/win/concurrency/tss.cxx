@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <chrono>
+#include <cerrno>
 #include <windows.h>
 #include <rainy/core/layer.hpp>
 

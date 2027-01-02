@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <cerrno>
 #include <rainy/core/layer.hpp>
 #include <rainy/core/diagnostics/contract.hpp>
 #include <windows.h>

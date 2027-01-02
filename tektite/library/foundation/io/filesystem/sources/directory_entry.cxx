@@ -15,6 +15,7 @@
  */
 #include <rainy/foundation/io/filesystem/directory_entry.hpp>
 #include <rainy/foundation/io/filesystem/operations.hpp>
+#include <cerrno>
 #include <utility>
 
 #define RAINY_FILESYSTEM_INIT_SYSCALL(ec)                                                                                             \

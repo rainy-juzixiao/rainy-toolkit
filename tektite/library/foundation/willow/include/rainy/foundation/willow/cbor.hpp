@@ -78,6 +78,7 @@ namespace rainy::foundation::willow::cbor {
         return decode<BasicDocument>(bytes.data(), bytes.size());
     }
 
+#if RAINY_WILLOW_CBOR_HAS_CXX20_FIELDS
     /**
      * \lang english
      * @brief Writes a struct straight to cbor bytes through its cbor_fields registration.
@@ -142,6 +143,7 @@ namespace rainy::foundation::willow::cbor {
         }
         decode_direct_into<Concept>(bytes.data(), bytes.size(), value);
     }
+#endif
 }
 
 #endif

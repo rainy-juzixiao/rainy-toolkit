@@ -310,6 +310,41 @@ TEST_CASE("nebula_ptr array reset with pointer", "[nebula_ptr][array_spec]") {
     REQUIRE(p[2] == 5);
 }
 
+TEST_CASE("nebula_ptr array pointer assignment tracks extent", "[nebula_ptr][array_spec]") {
+    auto *initial = new int[2]{1, 2};
+    fm::nebula_ptr<int[]> p(initial, 2);
+
+    auto *raw = new int[4]{3, 4, 5, 6};
+    auto (*arr)[4] = reinterpret_cast<int (*)[4]>(raw);
+    p = arr;
+
+    REQUIRE(p.get() == raw);
+    REQUIRE(p.size() == 4);
+    REQUIRE(p.length() == 4);
+    REQUIRE(p[0] == 3);
+    REQUIRE(p[3] == 6);
+
+    int (*null_arr)[3] = nullptr;
+    p = null_arr;
+    REQUIRE_FALSE(p);
+    REQUIRE(p.size() == 0);
+
+    raw = new int[4]{3, 4, 5, 6};
+    arr = reinterpret_cast<int (*)[4]>(raw);
+    p = arr;
+    REQUIRE(p.size() == 4);
+
+    auto *replacement = new int[3]{7, 8, 9};
+    p.reset(replacement, 3);
+    REQUIRE(p.get() == replacement);
+    REQUIRE(p.size() == 3);
+    REQUIRE(p[2] == 9);
+
+    p.reset(nullptr, 0);
+    REQUIRE_FALSE(p);
+    REQUIRE(p.size() == 0);
+}
+
 TEST_CASE("nebula_ptr array move assignment", "[nebula_ptr][array_spec]") {
     auto* raw1 = new int[2]{1, 2};
     auto* raw2 = new int[3]{3, 4, 5};
