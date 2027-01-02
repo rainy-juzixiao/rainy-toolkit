@@ -15,14 +15,15 @@
  */
 #include <rainy/core/diagnostics/layer.hpp>
 
+#include <cerrno>
+#include <cstdio>
+
 // clang-format off
 
 #if RAINY_USING_WINDOWS
 #include <dbgeng.h>
 #include <dbghelp.h>
 #include <windows.h>
-#include <cerrno>
-#include <cstdio>
 #if RAINY_USING_MSVC || RAINY_USING_CLANG
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "DbgEng.lib")
