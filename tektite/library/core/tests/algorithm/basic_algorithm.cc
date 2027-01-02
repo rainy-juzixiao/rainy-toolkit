@@ -228,7 +228,7 @@ TEST_CASE("copy_n return value", "[copy_n][basic_algorithm]") {
     REQUIRE(it == dst + 3);
 }
 
-#if __cplusplus >= 201703L
+#if __cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)
 TEST_CASE("copy_n constexpr evaluation", "[copy_n][basic_algorithm][constexpr]") {
     constexpr auto do_copy = []() -> bool {
         int src[3] = {10, 20, 30};

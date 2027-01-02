@@ -18,6 +18,7 @@
 #include <rainy/core/platform.hpp>
 #include <rainy/core/text/string.hpp>
 #include <rainy/core/text/wstring_convert.hpp>
+#include <rainy/core/type_traits/trait_primitives.hpp>
 
 namespace rainy::foundation::io::filesystem {
     class path;
@@ -161,7 +162,7 @@ namespace rainy::foundation::io::filesystem::implements {
 
     template <typename InputIt>
     native_string_t range_to_native(InputIt first, InputIt last) {
-        using char_type = utility::iterator_traits<InputIt>::value_type;
+        using char_type = type_traits::modifers::remove_cv_t<typename utility::iterator_traits<InputIt>::value_type>;
         text::basic_string<char_type> tmp(first, last);
         return to_native(text::basic_string_view<char_type>(tmp.data(), tmp.size()));
     }

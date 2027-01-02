@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <csignal>
+#include <cerrno>
 #include <pthread.h>
 #include <chrono>
 #include <rainy/core/layer.hpp>

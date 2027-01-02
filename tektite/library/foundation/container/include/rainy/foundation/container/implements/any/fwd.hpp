@@ -213,7 +213,7 @@ namespace rainy::foundation::container::implements {
             return core::meta::pair_traits<Ty>::size;
         } else if constexpr (core::meta::is_tuple_v<Ty>) {
             return core::meta::tuple_traits<Ty>::size;
-        } else if constexpr (constexpr std::size_t size = meta::member_count_v<remove_cvref_t<Ty>>; size != 0) {
+        } else if constexpr (constexpr std::size_t size = meta::member_count_v<type_traits::modifers::remove_cvref_t<Ty>>; size != 0) {
             return size;
         } else {
             return 0;

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <rainy/core/platform.hpp>
+#include <cerrno>
 
 #if RAINY_USING_WINDOWS
 #include <windows.h>

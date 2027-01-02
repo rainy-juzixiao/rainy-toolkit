@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include <liburing.h>
+#include <cerrno>
 #include <queue>
 #include <rainy/foundation/io/io_context.hpp>
 #include <sys/eventfd.h>

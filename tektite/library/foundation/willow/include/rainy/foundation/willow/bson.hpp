@@ -78,6 +78,7 @@ namespace rainy::foundation::willow::bson {
         return decode<BasicDocument>(bytes.data(), bytes.size());
     }
 
+#if RAINY_WILLOW_BSON_HAS_CXX20_FIELDS
     /**
      * \lang english
      * @brief Writes a struct straight to bson bytes through its bson_fields registration.
@@ -142,6 +143,7 @@ namespace rainy::foundation::willow::bson {
         }
         decode_direct_into<Concept>(bytes.data(), bytes.size(), value);
     }
+#endif
 }
 
 #endif

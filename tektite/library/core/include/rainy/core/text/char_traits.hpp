@@ -475,17 +475,33 @@ namespace rainy::core::text {
          * @param target 待查找的字符
          * @return 指向首次匹配位置的指针，未找到时返回 nullptr
          */
-        RAINY_NODISCARD static RAINY_CONSTEXPR20 const char_type *find(const char_type *string, std::size_t count,
-                                                                       const char_type &target) {
+        RAINY_NODISCARD static constexpr const char_type *find(const char_type *string, std::size_t count,
+                                                               const char_type &target) {
 #if RAINY_HAS_CXX20
             if (std::is_constant_evaluated()) {
+#elif defined(__has_builtin)
+#if __has_builtin(__builtin_is_constant_evaluated)
+            if (__builtin_is_constant_evaluated()) {
+#else
+            {
+#endif
+#else
+            {
+#endif
                 for (; 0 < count; --count, ++string) {
                     if (*string == target) {
                         return string;
                     }
                 }
                 return nullptr;
-            } else
+            }
+
+#if RAINY_HAS_CXX20
+            else
+#elif defined(__has_builtin)
+#if __has_builtin(__builtin_is_constant_evaluated)
+            else
+#endif
 #endif
             {
                 return implements::find_impl(string, count, target);

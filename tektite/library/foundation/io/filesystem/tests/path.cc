@@ -3,6 +3,18 @@
 
 using namespace rainy::foundation::io::filesystem;
 
+TEST_CASE("path constructs and assigns from iterator ranges", "[filesystem][path][range]") {
+    const char source[] = "dir/file";
+    const path expected{"dir/file"};
+
+    const path constructed(source, source + sizeof(source) - 1);
+    CHECK(constructed == expected);
+
+    path assigned;
+    assigned.assign(source, source + sizeof(source) - 1);
+    CHECK(assigned == expected);
+}
+
 TEST_CASE("path - Windows-style roots", "[filesystem][path][root]") {
 #if RAINY_USING_WINDOWS
     SECTION("drive-letter root") {

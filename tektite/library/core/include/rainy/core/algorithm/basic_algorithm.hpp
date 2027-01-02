@@ -757,11 +757,27 @@ namespace rainy::core::algorithm {
         }
 #if RAINY_HAS_CXX20
         if (std::is_constant_evaluated()) {
-            auto input_begin = utility::addressof(*begin);
-            for (std::size_t i = 0; i < count; ++i, ++input_begin, ++dest) {
-                *dest = *input_begin;
+#elif defined(__has_builtin)
+#if __has_builtin(__builtin_is_constant_evaluated)
+        if (__builtin_is_constant_evaluated()) {
+#else
+        {
+#endif
+#else
+        {
+#endif
+            for (std::size_t i = 0; i < count; ++i, ++begin, ++dest) {
+                *dest = *begin;
             }
-        } else
+            return dest;
+        }
+
+#if RAINY_HAS_CXX20
+        else
+#elif defined(__has_builtin)
+#if __has_builtin(__builtin_is_constant_evaluated)
+        else
+#endif
 #endif
         {
             if constexpr (type_traits::properties::is_trivially_copyable_v<value_type> &&
@@ -775,8 +791,8 @@ namespace rainy::core::algorithm {
                     *dest = *begin;
                 }
             }
+            return dest;
         }
-        return dest;
     }
 
     /**
