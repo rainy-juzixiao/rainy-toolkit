@@ -42,12 +42,10 @@ namespace rainy::networking::websocket {
         core::collections::vector<message> inbox;
         core::collections::vector<receiver> readers;
         core::concurrency::atomic<bool> connected{false};
-        core::concurrency::atomic<std::uint64_t> worker_thread{0};
         std::size_t pending_jobs{0};
         std::size_t pending_receives{0};
         bool close_pending{false};
         bool stopping = false;
-        bool finished = false;
         string url, nonce;
         unsigned long long sequence = 0;
         std::size_t retries = 0;
@@ -287,28 +285,25 @@ namespace rainy::networking::websocket {
             pending_jobs = 0;
             pending_receives = 0;
             close_pending = false;
-            finished = true;
-            wake.notify_all();
         }
     };
 
     async_client::async_client(async_options options) : state_(core::memory::make_shared<state>(utility::move(options))) {
-        worker_.start([keep = state_] {
-            keep->worker_thread.store(core::layer::get_thread_id());
-            keep->run();
-        });
-
-        // Rainy's thread wrapper cannot detach from within its own thread.
-        // The worker owns the state, and an external destructor waits for finished.
-        worker_.detach();
+        worker_.start([keep = state_] { keep->run(); });
     }
 
     async_client::~async_client() {
-        unique_lock guard(state_->lock);
-        state_->stopping = true;
-        state_->wake.notify_all();
-        if (state_->worker_thread.load() != core::layer::get_thread_id()) {
-            state_->wake.wait(guard, [this] { return state_->finished; });
+        {
+            unique_lock guard(state_->lock);
+            state_->stopping = true;
+            state_->wake.notify_all();
+        }
+
+        if (worker_.get_id() == foundation::concurrency::this_thread::get_id()) {
+            // The worker still owns state when a callback destroys the client.
+            worker_.detach();
+        } else {
+            worker_.join();
         }
     }
 

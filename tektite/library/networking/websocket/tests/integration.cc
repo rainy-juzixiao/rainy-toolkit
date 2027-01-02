@@ -647,6 +647,80 @@ TEST_CASE("WebSocket destruction cancels even a just queued receive", "[ws-async
     CHECK(pending.get().error == std::errc::operation_canceled);
 }
 
+TEST_CASE("WebSocket external destruction waits for worker thread exit", "[ws-async]") {
+    using namespace std::chrono_literals;
+
+    struct exit_state {
+        rainy::core::concurrency::atomic<bool> entered{false};
+        rainy::core::concurrency::atomic<bool> release{false};
+        rainy::core::concurrency::atomic<bool> exited{false};
+        rainy::core::concurrency::atomic<bool> returned{false};
+    };
+
+    struct exit_observer {
+        rainy::core::memory::shared_ptr<exit_state> state;
+
+        ~exit_observer() {
+            if (state) {
+                state->entered.store(true);
+                const auto deadline = std::chrono::steady_clock::now() + 3s;
+                while (!state->release.load() && std::chrono::steady_clock::now() < deadline) {
+                    rainy::foundation::concurrency::this_thread::sleep_for(1ms);
+                }
+                state->exited.store(true);
+            }
+        }
+    };
+
+    test::running_server fixture;
+    fixture.start(test::echo);
+    auto agent = rainy::core::memory::make_nebula<async_client>();
+    REQUIRE(agent->async_connect(test::url(fixture.port)).get());
+
+    const auto state = rainy::core::memory::make_shared<exit_state>();
+    const auto caller = rainy::core::layer::get_thread_id();
+    const auto observed = agent->async_receive().then(
+        [&](const received_message &reply) {
+            if (!reply || rainy::core::layer::get_thread_id() == caller) {
+                return false;
+            }
+            thread_local exit_observer observer;
+            observer.state = state;
+            return true;
+        },
+        rainy::foundation::coroutine::inline_executor());
+    REQUIRE(agent->async_send(message_type::text, "exit observer").get());
+    REQUIRE(observed.get());
+
+    rainy::foundation::concurrency::thread destroyer([&] {
+        agent.reset();
+        state->returned.store(true);
+    });
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (!state->entered.load() && std::chrono::steady_clock::now() < deadline) {
+        rainy::foundation::concurrency::this_thread::sleep_for(1ms);
+    }
+    const bool entered = state->entered.load();
+
+    const auto observation_end = std::chrono::steady_clock::now() + 200ms;
+    while (!state->returned.load() && std::chrono::steady_clock::now() < observation_end) {
+        rainy::foundation::concurrency::this_thread::sleep_for(1ms);
+    }
+    const bool returned_early = state->returned.load();
+    state->release.store(true);
+    destroyer.join();
+    const bool exited_on_return = state->exited.load();
+
+    const auto exit_deadline = std::chrono::steady_clock::now() + 2s;
+    while (!state->exited.load() && std::chrono::steady_clock::now() < exit_deadline) {
+        rainy::foundation::concurrency::this_thread::sleep_for(1ms);
+    }
+
+    CHECK(entered);
+    CHECK_FALSE(returned_early);
+    CHECK(exited_on_return);
+}
+
 TEST_CASE("WebSocket async reader assembles extended payloads across reads", "[ws-async]") {
     test::running_server fixture;
     fixture.start(test::echo);

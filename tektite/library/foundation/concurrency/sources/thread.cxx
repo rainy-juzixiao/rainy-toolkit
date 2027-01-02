@@ -76,7 +76,6 @@ namespace rainy::foundation::concurrency {
 
     void thread::detach() {
         core::diagnostics::contracts::expects(joinable(), "Current Thread Is Invalid");
-        core::diagnostics::contracts::expects(get_id() != thread::id{implements::get_thread_id()}, "Resource deadlock would occur");
         core::diagnostics::contracts::ensures(implements::thread_detach(thread_handle) == implements::thrd_result::success, "Failed to detach current thread.");
         thread_handle = {};
     }
