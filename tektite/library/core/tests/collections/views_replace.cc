@@ -32,7 +32,8 @@ TEST_CASE("replace_view lazily substitutes matching elements", "[collections][vi
         REQUIRE((collected == std::vector<int>{42, 2, 42, 3}));
     }
     SECTION("the view does not modify the source") {
-        std::vector<int> ignore{view.begin(), view.end()};
+        std::vector<int> ignore;
+        for (int value : view) { ignore.push_back(value); }
         (void) ignore;
         REQUIRE((data == std::vector<int>{1, 2, 1, 3}));
     }
@@ -73,13 +74,15 @@ TEST_CASE("replace_copy_view yields replaced copies", "[collections][views][repl
     std::vector<int> data{1, 2, 1, 3};
     auto view = views::replace_copy(data, 1, 42);
 
-    std::vector<int> collected{view.begin(), view.end()};
+    std::vector<int> collected;
+    for (int value : view) { collected.push_back(value); }
     REQUIRE((collected == std::vector<int>{42, 2, 42, 3}));
     REQUIRE((data == std::vector<int>{1, 2, 1, 3}));
 
     SECTION("pipe form") {
         auto view = views::replace_copy(data, 1, 42);
-        std::vector<int> piped{view.begin(), view.end()};
+        std::vector<int> piped;
+        for (int value : view) { piped.push_back(value); }
         REQUIRE((piped == std::vector<int>{42, 2, 42, 3}));
     }
 }
@@ -88,7 +91,8 @@ TEST_CASE("replace_copy_if_view yields predicate-replaced copies", "[collections
     std::vector<int> data{1, 8, 3, 10};
     auto view = views::replace_copy_if(data, [](int value) { return value > 5; }, 0);
 
-    std::vector<int> collected{view.begin(), view.end()};
+    std::vector<int> collected;
+    for (int value : view) { collected.push_back(value); }
     REQUIRE((collected == std::vector<int>{1, 0, 3, 0}));
 
     SECTION("pipe form") {

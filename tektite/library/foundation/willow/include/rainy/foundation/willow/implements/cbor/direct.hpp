@@ -219,12 +219,11 @@ namespace rainy::foundation::willow::cbor {
 
 #endif
 
+#if RAINY_WILLOW_CBOR_HAS_CXX20_FIELDS
 namespace rainy::foundation::willow::cbor::implements {
     using namespace rainy::foundation::exceptions::willow::cbor;
 
     using cbor::byte_buffer;
-
-#if RAINY_WILLOW_CBOR_HAS_CXX20_FIELDS
     template <typename Kind, typename Ty>
     struct direct_string_like {
     private:

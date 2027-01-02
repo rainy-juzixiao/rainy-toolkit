@@ -100,10 +100,18 @@ TEST_CASE("type properties: construction and destruction", "[type_traits][proper
         STATIC_REQUIRE(is_default_constructible_v<testing::aggregate>);
         STATIC_REQUIRE(is_copy_constructible_v<testing::aggregate>);
         STATIC_REQUIRE(is_move_constructible_v<testing::aggregate>);
+#if RAINY_HAS_CXX20
         STATIC_REQUIRE(is_constructible_v<testing::aggregate, int, double>);
+#else
+        STATIC_REQUIRE_FALSE(is_constructible_v<testing::aggregate, int, double>);
+#endif
         STATIC_REQUIRE_FALSE(is_constructible_v<testing::aggregate, testing::abstract_base>);
 
+#if RAINY_HAS_CXX20
         STATIC_REQUIRE(is_nothrow_constructible_v<testing::aggregate, int, double>);
+#else
+        STATIC_REQUIRE_FALSE(is_nothrow_constructible_v<testing::aggregate, int, double>);
+#endif
         STATIC_REQUIRE(is_nothrow_move_constructible_v<testing::nothrow_move_only>);
 
         STATIC_REQUIRE(is_trivially_constructible_v<testing::aggregate>);

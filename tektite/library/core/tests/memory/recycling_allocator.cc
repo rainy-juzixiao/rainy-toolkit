@@ -31,12 +31,12 @@ TEST_CASE("recycling_allocator allocates storage with the element alignment", "[
     REQUIRE(ptr != nullptr);
     REQUIRE(reinterpret_cast<std::uintptr_t>(ptr) % alignof(aligned_value) == 0);
 
-    std::construct_at(ptr, aligned_value{1});
-    std::construct_at(ptr + 1, aligned_value{2});
+    rainy::utility::construct_at(ptr, aligned_value{1});
+    rainy::utility::construct_at(ptr + 1, aligned_value{2});
     REQUIRE(ptr[0].value == 1);
     REQUIRE(ptr[1].value == 2);
-    std::destroy_at(ptr + 1);
-    std::destroy_at(ptr);
+    rainy::utility::destroy_at(ptr + 1);
+    rainy::utility::destroy_at(ptr);
     allocator.deallocate(ptr, 2);
 }
 

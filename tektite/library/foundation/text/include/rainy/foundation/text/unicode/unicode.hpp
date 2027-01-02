@@ -79,7 +79,7 @@ namespace rainy::foundation::text::unicode {
      */
     template <typename CharType>
     RAINY_INLINE_CONSTEXPR encoding_form encoding_form_of_v =
-        implements::is_byte_char_v<CharType> ? encoding_form::utf8
+        rainy::foundation::text::implements::is_byte_char_v<CharType> ? encoding_form::utf8
         : type_traits::type_relations::is_same_v<CharType, char16_t>
             ? encoding_form::utf16
             : type_traits::type_relations::is_same_v<CharType, char32_t> ? encoding_form::utf32 : encoding_form::utf16;

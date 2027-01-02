@@ -15,6 +15,7 @@
  */
 #ifndef RAINY_CORE_UTILITY_HASH_HPP
 #define RAINY_CORE_UTILITY_HASH_HPP
+#include <string>
 #include <rainy/core/platform.hpp>
 #include <rainy/core/type_traits/properties.hpp>
 #include <rainy/core/type_traits/primary_types.hpp>

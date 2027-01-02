@@ -1,6 +1,8 @@
 #ifndef RAINY_FOUNDATION_COLLECTIONS_CONCURRENCY_CONCURRENT_MAP_HPP
 #define RAINY_FOUNDATION_COLLECTIONS_CONCURRENCY_CONCURRENT_MAP_HPP
 
+#include <type_traits>
+
 #include <rainy/core/collections/vector.hpp>
 #include <rainy/core/diagnostics/exceptions.hpp>
 #include <rainy/foundation/collections/concurrency/implements/hazard_snapshot.hpp>
@@ -10,14 +12,8 @@
 
 namespace rainy::foundation::collections::implements {
     /**
-     * @brief 使用红黑树和读写锁的有序并发映射。
-     * @tparam Multi 是否允许重复键
-     * @tparam Key 键类型
-     * @tparam Mapped 映射值类型
-     * @tparam Compare 键比较器
-     * @tparam Allocator 分配器
-     * @attention 迭代器只在对应持锁视图内有效，析构时不得有并发访问。
-     */
+     * @brief 浣跨敤绾㈤粦鏍戝拰璇诲啓閿佺殑鏈夊簭骞跺彂鏄犲皠銆?     * @tparam Multi 鏄惁鍏佽閲嶅閿?     * @tparam Key 閿被鍨?     * @tparam Mapped 鏄犲皠鍊肩被鍨?     * @tparam Compare 閿瘮杈冨櫒
+     * @tparam Allocator 鍒嗛厤鍣?     * @attention 杩唬鍣ㄥ彧鍦ㄥ搴旀寔閿佽鍥惧唴鏈夋晥锛屾瀽鏋勬椂涓嶅緱鏈夊苟鍙戣闂€?     */
     template <bool Multi, typename Key, typename Mapped, typename Compare = functional::less<Key>,
               typename Allocator = core::memory::allocator<core::container::pair<const Key, Mapped>>>
     class basic_concurrent_ordered_map {
@@ -36,8 +32,7 @@ namespace rainy::foundation::collections::implements {
         using protected_snapshot_guard = typename hazard_snapshot_cache<snapshot_type>::guard;
 
         /**
-         * @brief 持有共享锁的有序只读视图。
-         */
+         * @brief 鎸佹湁鍏变韩閿佺殑鏈夊簭鍙瑙嗗浘銆?         */
         class read_guard {
         public:
             explicit read_guard(const basic_concurrent_ordered_map &owner) : lock_(owner.mutex_), values_(owner.values_) {
@@ -65,8 +60,7 @@ namespace rainy::foundation::collections::implements {
         };
 
         /**
-         * @brief 持有独占锁的有序可写视图。
-         */
+         * @brief 鎸佹湁鐙崰閿佺殑鏈夊簭鍙啓瑙嗗浘銆?         */
         class write_guard {
         public:
             explicit write_guard(basic_concurrent_ordered_map &owner) : lock_(owner.mutex_), values_(owner.values_) {
@@ -108,33 +102,28 @@ namespace rainy::foundation::collections::implements {
         basic_concurrent_ordered_map &operator=(const basic_concurrent_ordered_map &) = delete;
 
         /**
-         * @brief 获取持锁的有序只读视图。
-         */
+         * @brief 鑾峰彇鎸侀攣鐨勬湁搴忓彧璇昏鍥俱€?         */
         read_guard read() const {
             return read_guard(*this);
         }
 
         /**
-         * @brief 获取持锁的有序可写视图。
-         */
+         * @brief 鑾峰彇鎸侀攣鐨勬湁搴忓彲鍐欒鍥俱€?         */
         write_guard write() {
             return write_guard(*this);
         }
 
         /**
-         * @brief 插入不存在的键。
-         */
-        template <typename... Args>
+         * @brief 鎻掑叆涓嶅瓨鍦ㄧ殑閿€?         */
+        template <typename... Args, bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         bool try_emplace(const key_type &key, Args &&...args)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             return values_.try_emplace(key, utility::forward<Args>(args)...).second;
         }
 
         /**
-         * @brief 插入键值对。
-         */
+         * @brief 鎻掑叆閿€煎銆?         */
         bool insert(const value_type &value) {
             foundation::concurrency::unique_lock lock(mutex_);
             if constexpr (Multi) {
@@ -146,8 +135,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 插入键值对。
-         */
+         * @brief 鎻掑叆閿€煎銆?         */
         bool insert(value_type &&value) {
             foundation::concurrency::unique_lock lock(mutex_);
             if constexpr (Multi) {
@@ -159,8 +147,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 插入从有序映射提取的节点。
-         */
+         * @brief 鎻掑叆浠庢湁搴忔槧灏勬彁鍙栫殑鑺傜偣銆?         */
         bool insert(node_type &node) {
             if (node.empty()) {
                 return false;
@@ -180,8 +167,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 插入迭代器区间。
-         */
+         * @brief 鎻掑叆杩唬鍣ㄥ尯闂淬€?         */
         template <typename Iter>
         void insert(Iter first, Iter last) {
             foundation::concurrency::unique_lock lock(mutex_);
@@ -189,8 +175,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 插入范围中的键值对。
-         */
+         * @brief 鎻掑叆鑼冨洿涓殑閿€煎銆?         */
         template <typename Range>
         void insert_range(Range &&range) {
             foundation::concurrency::unique_lock lock(mutex_);
@@ -200,8 +185,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 插入键和值。
-         */
+         * @brief 鎻掑叆閿拰鍊笺€?         */
         template <typename Value>
         bool emplace(const key_type &key, Value &&value) {
             foundation::concurrency::unique_lock lock(mutex_);
@@ -214,30 +198,26 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 插入新键或替换现有值。
-         */
-        template <typename Value>
+         * @brief 鎻掑叆鏂伴敭鎴栨浛鎹㈢幇鏈夊€笺€?         */
+        template <typename Value, bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         bool insert_or_assign(const key_type &key, Value &&value)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             return values_.insert_or_assign(key, utility::forward<Value>(value)).second;
         }
 
         /**
-         * @brief 只在键不存在时插入值。
-         */
+         * @brief 鍙湪閿笉瀛樺湪鏃舵彃鍏ュ€笺€?         */
+        template <bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         bool put_if_absent(const key_type &key, const mapped_type &value)
-            requires(!Multi)
         {
             return try_emplace(key, value);
         }
 
         /**
-         * @brief 只在键对应预期值时删除。
-         */
+         * @brief 鍙湪閿搴旈鏈熷€兼椂鍒犻櫎銆?         */
+        template <bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         bool erase_if_equal(const key_type &key, const mapped_type &expected)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             auto it = values_.find(key);
@@ -249,10 +229,9 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 只在键对应预期值时替换。
-         */
+         * @brief 鍙湪閿搴旈鏈熷€兼椂鏇挎崲銆?         */
+        template <bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         bool replace_if_equal(const key_type &key, const mapped_type &expected, const mapped_type &replacement)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             auto it = values_.find(key);
@@ -264,10 +243,9 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 只在键存在时替换其值。
-         */
+         * @brief 鍙湪閿瓨鍦ㄦ椂鏇挎崲鍏跺€笺€?         */
+        template <bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         bool replace(const key_type &key, const mapped_type &replacement)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             auto it = values_.find(key);
@@ -279,12 +257,9 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 在键不存在时计算并插入值。
-         * @attention 回调期间持有独占锁，不得重入该映射。
-         */
-        template <typename Fn>
+         * @brief 鍦ㄩ敭涓嶅瓨鍦ㄦ椂璁＄畻骞舵彃鍏ュ€笺€?         * @attention 鍥炶皟鏈熼棿鎸佹湁鐙崰閿侊紝涓嶅緱閲嶅叆璇ユ槧灏勩€?         */
+        template <typename Fn, bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         mapped_type compute_if_absent(const key_type &key, Fn &&fn)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             auto it = values_.find(key);
@@ -297,12 +272,9 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 在键存在时计算并保存新值。
-         * @attention 回调期间持有独占锁，不得重入该映射。
-         */
-        template <typename Fn>
+         * @brief 鍦ㄩ敭瀛樺湪鏃惰绠楀苟淇濆瓨鏂板€笺€?         * @attention 鍥炶皟鏈熼棿鎸佹湁鐙崰閿侊紝涓嶅緱閲嶅叆璇ユ槧灏勩€?         */
+        template <typename Fn, bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         bool compute_if_present(const key_type &key, Fn &&fn)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             auto it = values_.find(key);
@@ -315,12 +287,9 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 根据键与原值计算并保存新值。
-         * @attention 回调期间持有独占锁，不得重入该映射。
-         */
-        template <typename Fn>
+         * @brief 鏍规嵁閿笌鍘熷€艰绠楀苟淇濆瓨鏂板€笺€?         * @attention 鍥炶皟鏈熼棿鎸佹湁鐙崰閿侊紝涓嶅緱閲嶅叆璇ユ槧灏勩€?         */
+        template <typename Fn, bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         mapped_type compute(const key_type &key, Fn &&fn)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             auto it = values_.find(key);
@@ -335,12 +304,9 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 按键原子归并一个值。
-         * @attention 回调期间持有独占锁，不得重入该映射。
-         */
-        template <typename Fn>
+         * @brief 鎸夐敭鍘熷瓙褰掑苟涓€涓€笺€?         * @attention 鍥炶皟鏈熼棿鎸佹湁鐙崰閿侊紝涓嶅緱閲嶅叆璇ユ槧灏勩€?         */
+        template <typename Fn, bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         mapped_type merge_value(const key_type &key, const mapped_type &value, Fn &&fn)
-            requires(!Multi)
         {
             foundation::concurrency::unique_lock lock(mutex_);
             auto it = values_.find(key);
@@ -354,8 +320,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 将指定键的值复制到输出参数。
-         */
+         * @brief 灏嗘寚瀹氶敭鐨勫€煎鍒跺埌杈撳嚭鍙傛暟銆?         */
         bool find_copy(const key_type &key, mapped_type &output) const {
             foundation::concurrency::shared_lock lock(mutex_);
             auto it = values_.find(key);
@@ -367,15 +332,13 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 将指定键的值复制到输出参数。
-         */
+         * @brief 灏嗘寚瀹氶敭鐨勫€煎鍒跺埌杈撳嚭鍙傛暟銆?         */
         bool find(const key_type &key, mapped_type &output) const {
             return find_copy(key, output);
         }
 
         /**
-         * @brief 返回指定键的值或默认值副本。
-         */
+         * @brief 杩斿洖鎸囧畾閿殑鍊兼垨榛樿鍊煎壇鏈€?         */
         mapped_type get_or_default(const key_type &key, const mapped_type &fallback) const {
             foundation::concurrency::shared_lock lock(mutex_);
             auto it = values_.find(key);
@@ -383,10 +346,9 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 返回指定键的值副本。
-         */
+         * @brief 杩斿洖鎸囧畾閿殑鍊煎壇鏈€?         */
+        template <bool Enabled = !Multi, std::enable_if_t<Enabled, int> = 0>
         mapped_type at(const key_type &key) const
-            requires(!Multi)
         {
             foundation::concurrency::shared_lock lock(mutex_);
             auto it = values_.find(key);
@@ -397,8 +359,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 在独占锁中访问指定键的值。
-         */
+         * @brief 鍦ㄧ嫭鍗犻攣涓闂寚瀹氶敭鐨勫€笺€?         */
         template <typename Fn>
         bool with_value(const key_type &key, Fn &&fn) {
             foundation::concurrency::unique_lock lock(mutex_);
@@ -411,8 +372,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 在共享锁中只读访问指定键的值。
-         */
+         * @brief 鍦ㄥ叡浜攣涓彧璇昏闂寚瀹氶敭鐨勫€笺€?         */
         template <typename Fn>
         bool with_value(const key_type &key, Fn &&fn) const {
             foundation::concurrency::shared_lock lock(mutex_);
@@ -425,24 +385,21 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 检查指定键是否存在。
-         */
+         * @brief 妫€鏌ユ寚瀹氶敭鏄惁瀛樺湪銆?         */
         bool contains(const key_type &key) const {
             foundation::concurrency::shared_lock lock(mutex_);
             return values_.contains(key);
         }
 
         /**
-         * @brief 返回指定键的出现次数。
-         */
+         * @brief 杩斿洖鎸囧畾閿殑鍑虹幇娆℃暟銆?         */
         size_type count(const key_type &key) const {
             foundation::concurrency::shared_lock lock(mutex_);
             return values_.count(key);
         }
 
         /**
-         * @brief 复制指定键对应的所有值。
-         */
+         * @brief 澶嶅埗鎸囧畾閿搴旂殑鎵€鏈夊€笺€?         */
         core::collections::vector<mapped_type> equal_range_copy(const key_type &key) const {
             foundation::concurrency::shared_lock lock(mutex_);
             core::collections::vector<mapped_type> result;
@@ -454,8 +411,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 复制第一个不小于指定键的元素。
-         */
+         * @brief 澶嶅埗绗竴涓笉灏忎簬鎸囧畾閿殑鍏冪礌銆?         */
         bool lower_bound_copy(const key_type &key, key_type &found_key, mapped_type &output) const {
             foundation::concurrency::shared_lock lock(mutex_);
             auto it = values_.lower_bound(key);
@@ -468,8 +424,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 复制第一个大于指定键的元素。
-         */
+         * @brief 澶嶅埗绗竴涓ぇ浜庢寚瀹氶敭鐨勫厓绱犮€?         */
         bool upper_bound_copy(const key_type &key, key_type &found_key, mapped_type &output) const {
             foundation::concurrency::shared_lock lock(mutex_);
             auto it = values_.upper_bound(key);
@@ -482,24 +437,21 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 删除指定键的所有元素。
-         */
+         * @brief 鍒犻櫎鎸囧畾閿殑鎵€鏈夊厓绱犮€?         */
         size_type erase(const key_type &key) {
             foundation::concurrency::unique_lock lock(mutex_);
             return values_.erase(key);
         }
 
         /**
-         * @brief 提取指定键的一个节点。
-         */
+         * @brief 鎻愬彇鎸囧畾閿殑涓€涓妭鐐广€?         */
         node_type extract(const key_type &key) {
             foundation::concurrency::unique_lock lock(mutex_);
             return values_.extract(key);
         }
 
         /**
-         * @brief 从另一映射转移可插入的节点。
-         */
+         * @brief 浠庡彟涓€鏄犲皠杞Щ鍙彃鍏ョ殑鑺傜偣銆?         */
         void merge(basic_concurrent_ordered_map &other) {
             if (this == &other) {
                 return;
@@ -511,8 +463,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 与另一映射交换全部元素。
-         */
+         * @brief 涓庡彟涓€鏄犲皠浜ゆ崲鍏ㄩ儴鍏冪礌銆?         */
         void swap(basic_concurrent_ordered_map &other) {
             if (this == &other) {
                 return;
@@ -524,8 +475,7 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 删除满足谓词的元素。
-         */
+         * @brief 鍒犻櫎婊¤冻璋撹瘝鐨勫厓绱犮€?         */
         template <typename Pred>
         size_type erase_if(Pred &&pred) {
             foundation::concurrency::unique_lock lock(mutex_);
@@ -542,16 +492,14 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 清空映射。
-         */
+         * @brief 娓呯┖鏄犲皠銆?         */
         void clear() {
             foundation::concurrency::unique_lock lock(mutex_);
             values_.clear();
         }
 
         /**
-         * @brief 返回按键排序的元素副本。
-         */
+         * @brief 杩斿洖鎸夐敭鎺掑簭鐨勫厓绱犲壇鏈€?         */
         snapshot_type snapshot() const {
             foundation::concurrency::shared_lock lock(mutex_);
             snapshot_type result;
@@ -563,15 +511,13 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 返回可在锁外遍历的受保护有序快照。
-         */
+         * @brief 杩斿洖鍙湪閿佸閬嶅巻鐨勫彈淇濇姢鏈夊簭蹇収銆?         */
         protected_snapshot_guard protected_snapshot() const {
             return snapshots_.publish(snapshot());
         }
 
         /**
-         * @brief 依次访问按键排序的元素副本。
-         */
+         * @brief 渚濇璁块棶鎸夐敭鎺掑簭鐨勫厓绱犲壇鏈€?         */
         template <typename Fn>
         void for_each(Fn &&fn) const {
             auto values = snapshot();
@@ -581,40 +527,35 @@ namespace rainy::foundation::collections::implements {
         }
 
         /**
-         * @brief 返回当前元素数。
-         */
+         * @brief 杩斿洖褰撳墠鍏冪礌鏁般€?         */
         size_type size() const {
             foundation::concurrency::shared_lock lock(mutex_);
             return values_.size();
         }
 
         /**
-         * @brief 检查映射是否为空。
-         */
+         * @brief 妫€鏌ユ槧灏勬槸鍚︿负绌恒€?         */
         bool empty() const {
             foundation::concurrency::shared_lock lock(mutex_);
             return values_.empty();
         }
 
         /**
-         * @brief 返回可容纳的最大元素数。
-         */
+         * @brief 杩斿洖鍙绾崇殑鏈€澶у厓绱犳暟銆?         */
         size_type max_size() const {
             foundation::concurrency::shared_lock lock(mutex_);
             return values_.max_size();
         }
 
         /**
-         * @brief 返回键比较器副本。
-         */
+         * @brief 杩斿洖閿瘮杈冨櫒鍓湰銆?         */
         key_compare key_comp() const {
             foundation::concurrency::shared_lock lock(mutex_);
             return values_.key_comp();
         }
 
         /**
-         * @brief 返回分配器副本。
-         */
+         * @brief 杩斿洖鍒嗛厤鍣ㄥ壇鏈€?         */
         allocator_type get_allocator() const {
             foundation::concurrency::shared_lock lock(mutex_);
             return values_.get_allocator();
@@ -630,8 +571,7 @@ namespace rainy::foundation::collections::implements {
 
 namespace rainy::foundation::collections::concurrency {
     /**
-     * @brief 键有序且唯一的并发映射。
-     */
+     * @brief 閿湁搴忎笖鍞竴鐨勫苟鍙戞槧灏勩€?     */
     template <typename Key, typename Mapped, typename Compare = functional::less<Key>,
               typename Allocator = core::memory::allocator<core::container::pair<const Key, Mapped>>>
     class concurrent_map : public implements::basic_concurrent_ordered_map<false, Key, Mapped, Compare, Allocator> {
@@ -641,8 +581,7 @@ namespace rainy::foundation::collections::concurrency {
     };
 
     /**
-     * @brief 键有序且允许重复键的并发映射。
-     */
+     * @brief 閿湁搴忎笖鍏佽閲嶅閿殑骞跺彂鏄犲皠銆?     */
     template <typename Key, typename Mapped, typename Compare = functional::less<Key>,
               typename Allocator = core::memory::allocator<core::container::pair<const Key, Mapped>>>
     class concurrent_multimap : public implements::basic_concurrent_ordered_map<true, Key, Mapped, Compare, Allocator> {

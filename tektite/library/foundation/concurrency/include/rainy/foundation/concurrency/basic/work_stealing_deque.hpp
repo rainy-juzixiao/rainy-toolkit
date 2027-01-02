@@ -16,6 +16,7 @@
 #ifndef RAINY_FOUNDATION_CONCURRENCY_WORK_STEALING_QUEUE_HPP
 #define RAINY_FOUNDATION_CONCURRENCY_WORK_STEALING_QUEUE_HPP
 #include <deque>
+#include <optional>
 #include <rainy/foundation/concurrency/mutex.hpp>
 
 namespace rainy::foundation::concurrency {

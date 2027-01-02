@@ -390,7 +390,7 @@ namespace rainy::core::implements {
         constexpr auto split = func_name.substr(0, func_name.rfind(']'));
         constexpr auto start = split.find("Variable = ") + 11;
         constexpr auto end = split.find(';', start);
-        constexpr auto raw_name = split.substr(start, end - start);
+        constexpr auto raw_name = split.substr(start, end == text::string_view::npos ? text::string_view::npos : end - start);
         constexpr auto dot_pos = raw_name.rfind('.');
         if constexpr (dot_pos != text::string_view::npos) {
             return raw_name.substr(dot_pos + 1);

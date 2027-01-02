@@ -200,7 +200,7 @@ namespace rainy::foundation::concurrency {
             return left.id_ <=> right.id_;
         }
 #else
-        friend bool operator<(id left, id right) noexcept;
+        friend RAINY_TOOLKIT_API bool operator<(id left, id right) noexcept;
 #endif
 
         template <typename Elem, typename Traits>

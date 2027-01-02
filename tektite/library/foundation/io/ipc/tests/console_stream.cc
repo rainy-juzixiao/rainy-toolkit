@@ -186,7 +186,7 @@ TEST_CASE("console_stream concurrent write_some does not crash", "[console_strea
     threads.reserve(THREAD_COUNT);
 
     for (int t = 0; t < THREAD_COUNT; ++t) {
-        threads.emplace_back([&out, t] {
+        threads.emplace_back([&out, t, WRITES_EACH] {
             const std::string msg = "thread " + std::to_string(t) + " writing\n";
             auto buf = rainy::foundation::io::buffer(msg.data(), msg.size());
             for (int i = 0; i < WRITES_EACH; ++i) {

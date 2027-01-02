@@ -21,6 +21,11 @@ if (RAINY_ENABLE_TESTING)
 
     rainy_load_flodar_files("${CMAKE_CURRENT_SOURCE_DIR}/tests" ".cc" RAINY_FOUNDATION_WILLOW_TEST_FILES)
 
+    if (CMAKE_CXX_STANDARD LESS 20)
+        list(FILTER RAINY_FOUNDATION_WILLOW_TEST_FILES EXCLUDE REGEX "/protobuf/reflection[.]cc$")
+        message(STATUS "C++17: the Willow Protobuf reflection test is unavailable because it uses C++20 reflection")
+    endif ()
+
     add_executable(rainy-toolkit-foundation-willow-unit-test ${RAINY_FOUNDATION_WILLOW_TEST_FILES})
 
     target_link_libraries(rainy-toolkit-foundation-willow-unit-test PRIVATE
@@ -38,6 +43,9 @@ endif ()
 set(RAINY_FOUNDATION_WILLOW_BENCHMARK_FILES "")
 
 rainy_load_flodar_files("${CMAKE_CURRENT_SOURCE_DIR}/benchmarks" ".cc" RAINY_FOUNDATION_WILLOW_BENCHMARK_FILES)
+if (CMAKE_CXX_STANDARD LESS 20)
+    list(FILTER RAINY_FOUNDATION_WILLOW_BENCHMARK_FILES EXCLUDE REGEX "/protobuf.*[.]cc$")
+endif ()
 
 add_executable(rainy-toolkit-foundation-willow-benchmark ${RAINY_FOUNDATION_WILLOW_BENCHMARK_FILES})
 

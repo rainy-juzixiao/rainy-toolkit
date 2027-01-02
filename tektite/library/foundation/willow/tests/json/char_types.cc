@@ -78,6 +78,8 @@ TEST_CASE("json char_type - char32_t parse and round trip", "[willow][json][char
     REQUIRE(json::parse<u32document>(json::dump(doc, 2)) == doc);
 }
 
+#if RAINY_HAS_CXX20
+#if RAINY_HAS_CXX20
 TEST_CASE("json char_type - char8_t parse and round trip", "[willow][json][char_types]") {
     const auto doc = json::parse<u8document>(u8R"({"a":1,"b":2.5,"c":"x\ty","d":true,"e":null,"f":[1,2],"g":-2.5})");
     REQUIRE(doc[u8"a"].as_integer() == 1);
@@ -91,6 +93,9 @@ TEST_CASE("json char_type - char8_t parse and round trip", "[willow][json][char_
     REQUIRE(json::parse<u8document>(json::dump(doc)) == doc);
     REQUIRE(json::parse<u8document>(json::dump(doc, 2)) == doc);
 }
+#endif
+
+#endif
 
 TEST_CASE("json char_type - non ascii round trip", "[willow][json][char_types]") {
     const auto wide = json::parse<wdocument>(LR"({"s":"héllo—x"})");
@@ -99,9 +104,11 @@ TEST_CASE("json char_type - non ascii round trip", "[willow][json][char_types]")
     const auto narrow = json::parse(R"({"s":"héllo—x"})");
     REQUIRE(narrow["s"].as_string() == "héllo—x");
     REQUIRE(json::parse(json::dump(narrow)) == narrow);
+#if RAINY_HAS_CXX20
     const auto u8_doc = json::parse<u8document>(u8R"({"s":"héllo—x"})");
     REQUIRE(u8_doc[u8"s"].as_string() == u8"héllo—x");
     REQUIRE(json::parse<u8document>(json::dump(u8_doc)) == u8_doc);
+#endif
 }
 
 TEST_CASE("json char_type - escape unicode round trip", "[willow][json][char_types]") {

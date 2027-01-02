@@ -41,9 +41,9 @@ namespace rainy::foundation::ast {
         source_span location{};
         node_buffer<ast_node *> children{};
 
-        constexpr ast_node() noexcept = default;
+        RAINY_CONSTEXPR20 ast_node() noexcept = default;
 
-        constexpr explicit ast_node(const node_kind kind) noexcept : kind(kind) {
+        RAINY_CONSTEXPR20 explicit ast_node(const node_kind kind) noexcept : kind(kind) {
         }
 
         ast_node(const node_kind kind, std::pmr::memory_resource *resource) : kind(kind), children(resource) {
@@ -77,17 +77,17 @@ namespace rainy::foundation::ast {
     struct ast_node_base : ast_node {
         static constexpr node_kind static_kind = Kind;
 
-        constexpr ast_node_base() noexcept : ast_node(Kind) {
+        RAINY_CONSTEXPR20 ast_node_base() noexcept : ast_node(Kind) {
         }
 
         explicit ast_node_base(std::pmr::memory_resource *resource) : ast_node(Kind, resource) {
         }
 
-        constexpr Derived &self() noexcept {
+        RAINY_CONSTEXPR20 Derived &self() noexcept {
             return static_cast<Derived &>(*this);
         }
 
-        constexpr const Derived &self() const noexcept {
+        RAINY_CONSTEXPR20 const Derived &self() const noexcept {
             return static_cast<const Derived &>(*this);
         }
     };

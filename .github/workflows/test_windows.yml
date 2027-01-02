@@ -14,8 +14,10 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: ${{ matrix.arch }} - ${{ matrix.os }}
+    name: ${{ matrix.arch }} - ${{ matrix.os }} (C++${{ matrix.cxx_standard }})
     runs-on: ${{ matrix.runner }}
+    env:
+      RAINY_CI_CXX_STANDARD: ${{ matrix.cxx_standard }}
     if: |
       github.event_name == 'pull_request' ||
       github.event_name == 'workflow_dispatch' ||
@@ -23,6 +25,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        arch: [arm64, x64]
+        cxx_standard: ['17', '20']
         include:
           - arch: arm64
             os: Windows 11 Arm64
@@ -99,6 +103,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_C_COMPILER=cl `
             -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} `
             -DRAINY_ENABLE_COMPRESSION=ON `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_MANIFEST_DIR="$env:RAINY_CI_VCPKG_MANIFEST" `
@@ -111,7 +116,9 @@ jobs:
             -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 
       - name: Build (gzip ON)
-        run: cmake --build build-release-on --config Release --parallel
+        shell: pwsh
+        run: |
+          cmake --build build-release-on --config Release --parallel
 
       - name: Configure CMake (gzip OFF)
         shell: pwsh
@@ -120,6 +127,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=cl `
             -DCMAKE_C_COMPILER=cl `
             -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} `
             -DRAINY_ENABLE_COMPRESSION=OFF `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_MANIFEST_DIR="$env:RAINY_CI_VCPKG_MANIFEST" `
@@ -133,11 +141,17 @@ jobs:
 
       - name: Build (gzip OFF)
         id: build-off
-        run: cmake --build build-release-off --config Release --parallel
+        shell: pwsh
+        run: |
+          cmake --build build-release-off --config Release --parallel
 
       - name: Run tests (gzip ON)
-        run: ctest --test-dir build-release-on --output-on-failure --no-tests=error
+        shell: pwsh
+        run: |
+          ctest --test-dir build-release-on --output-on-failure --no-tests=error
 
       - name: Run tests (gzip OFF)
         if: ${{ !cancelled() && steps.build-off.outcome == 'success' }}
-        run: ctest --test-dir build-release-off --output-on-failure --no-tests=error
+        shell: pwsh
+        run: |
+          ctest --test-dir build-release-off --output-on-failure --no-tests=error

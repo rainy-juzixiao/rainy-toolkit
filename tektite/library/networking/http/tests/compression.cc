@@ -1097,8 +1097,8 @@ TEST_CASE("HTTP compressed streams enforce the raw response limit", "[compressio
     config.compression_min_size = 0;
     config.max_response_body_size = limit;
     compression_fixture service(config);
-    service.server_.get("/exact", [](const request &) { return response{}.source(repeated(limit, 'x')); });
-    service.server_.get("/over", [](const request &) { return response{}.source(repeated(limit + 1, 'x')); });
+    service.server_.get("/exact", [limit](const request &) { return response{}.source(repeated(limit, 'x')); });
+    service.server_.get("/over", [limit](const request &) { return response{}.source(repeated(limit + 1, 'x')); });
     service.server_.get("/ok", [](const request &) { return response{}.body("ok"); });
     service.start();
 

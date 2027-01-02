@@ -411,7 +411,7 @@ namespace rainy::networking::http::implements {
 
     namespace {
         class client_loop {
-            foundation::io::io_context context;
+            foundation::io::io_context io_context_;
             core::concurrency::atomic<std::size_t> outstanding{0};
             core::concurrency::atomic<bool> stopping{false};
             foundation::concurrency::thread thread;
@@ -420,13 +420,13 @@ namespace rainy::networking::http::implements {
 
         public:
             client_loop() {
-                context.get_executor().on_work_started();
+                io_context_.get_executor().on_work_started();
                 thread.start([this] {
                     while (!stopping.load() || outstanding.load()) {
                         if (!loop || loop->empty()) {
-                            context.run_one();
+                            io_context_.run_one();
                         } else {
-                            for (unsigned i = 0; i < 32 && !loop->full() && context.poll_one(); ++i) {
+                            for (unsigned i = 0; i < 32 && !loop->full() && io_context_.poll_one(); ++i) {
                             }
                             loop->advance();
                         }
@@ -439,11 +439,11 @@ namespace rainy::networking::http::implements {
                 stopping.store(true);
                 // Posting during static teardown may access destroyed handler tracking state.
                 if (!outstanding.load()) {
-                    context.stop();
+                    io_context_.stop();
                 }
                 thread.join();
-                context.get_executor().on_work_finished();
-                context.stop();
+                io_context_.get_executor().on_work_finished();
+                io_context_.stop();
             }
 
             rain_fn post(reactor::operation op, reactor::operation failed) -> bool {
@@ -453,7 +453,7 @@ namespace rainy::networking::http::implements {
                 }
                 try {
                     auto failure = core::memory::make_shared<reactor::operation>(utility::move(failed));
-                    context.get_executor().post(
+                    io_context_.get_executor().post(
                         [this, task = utility::move(op), failure]() mutable {
                             try {
                                 if (!loop) {

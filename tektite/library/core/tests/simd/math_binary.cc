@@ -43,7 +43,12 @@ namespace {
     template <typename V>
     void check_ternary(const V &first, const V &second, const V &third) {
         CHECK_TERNARY(fma);
+#if RAINY_HAS_CXX20
         CHECK_TERNARY(lerp);
+#else
+        check_lanes3(rc::lerp(first, second, third), first, second, third,
+                     [](auto x, auto y, auto t) { return x + t * (y - x); });
+#endif
         check_lanes3(rc::hypot(first, second, third), first, second, third,
                      [](auto x, auto y, auto z) { return std::hypot(x, y, z); });
     }

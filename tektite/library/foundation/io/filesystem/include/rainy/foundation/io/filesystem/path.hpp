@@ -584,6 +584,10 @@ namespace rainy::foundation::io::filesystem {
             return left.pathstr_ == right.pathstr_;
         }
 
+        friend bool operator!=(const path &left, const path &right) noexcept {
+            return !(left == right);
+        }
+
 #if RAINY_HAS_CXX20
         friend std::strong_ordering operator<=>(const path &left, const path &right) noexcept {
             if (left.pathstr_ < right.pathstr_) {

@@ -60,7 +60,9 @@ message(STATUS "Current rainy-toolkit version is ${VERSION}")
 
 set(RAINY_TOOLKIT_CODE_NAME "tektite")
 
-set(CMAKE_CXX_STANDARD 20)
+if (NOT DEFINED CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 20 CACHE STRING "C++ standard used to build rainy-toolkit")
+endif ()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(RAINY_TOOLKIT_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 set(BENCHMARK_ENABLE_TESTING OFF)

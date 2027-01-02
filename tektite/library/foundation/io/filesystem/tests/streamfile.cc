@@ -370,7 +370,7 @@ TEST_CASE_METHOD(StreamFileFixture, "stream_file async operations", "[stream_fil
             std::size_t bytes_transferred = 0;
             rainy::collections::vector<char> buffer(10);
 
-            file.async_read_some(io::buffer(buffer), [&](std::error_code ec, std::size_t transferred) {
+            file.async_read_some(io::buffer(static_cast<void *>(buffer.data()), buffer.size()), [&](std::error_code ec, std::size_t transferred) {
                 async_ec = ec;
                 bytes_transferred = transferred;
                 completed = true;

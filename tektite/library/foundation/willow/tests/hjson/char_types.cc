@@ -71,6 +71,7 @@ TEST_CASE("hjson char_type - char32_t parse and round trip", "[willow][hjson][ch
 }
 
 #if RAINY_HAS_CXX20
+#if RAINY_HAS_CXX20
 TEST_CASE("hjson char_type - char8_t parse and round trip", "[willow][hjson][char_types]") {
     const auto doc = hjson::parse<u8document>(u8"a: 1\nc: x y\nd: true\nf: [1, 2]\n");
     REQUIRE(doc[u8"a"].as_integer() == 1);
@@ -79,6 +80,7 @@ TEST_CASE("hjson char_type - char8_t parse and round trip", "[willow][hjson][cha
     REQUIRE(doc[u8"f"].size() == 2);
     REQUIRE(hjson::parse<u8document>(hjson::dump(doc)) == doc);
 }
+#endif
 #endif
 
 TEST_CASE("hjson char_type - non-ascii quoteless values round trip", "[willow][hjson][char_types]") {

@@ -73,7 +73,11 @@ set_target_properties(rainy-toolkit-core-benchmark PROPERTIES RUNTIME_OUTPUT_DIR
 
 unset(RAINY_TOOLKIT_CORE_BENCHMARK_FILES)
 
-check_cxx26_static_reflection()
+if (CMAKE_CXX_STANDARD GREATER_EQUAL 26)
+    check_cxx26_static_reflection()
+else ()
+    set(RAINY_TOOLKIT_HAVE_CXX26_STATIC_REFLECTION FALSE)
+endif ()
 
 if (RAINY_TOOLKIT_HAVE_CXX26_STATIC_REFLECTION)
     target_compile_options(rainy-toolkit-core PUBLIC -std=c++26 -freflection)

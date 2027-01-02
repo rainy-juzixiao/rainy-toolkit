@@ -216,12 +216,11 @@ namespace rainy::foundation::willow::bson {
 
 #endif
 
+#if RAINY_WILLOW_BSON_HAS_CXX20_FIELDS
 namespace rainy::foundation::willow::bson::implements {
     using namespace rainy::foundation::exceptions::willow::bson;
 
     using bson::byte_buffer;
-
-#if RAINY_WILLOW_BSON_HAS_CXX20_FIELDS
     template <typename Kind>
     struct element_byte;
 
