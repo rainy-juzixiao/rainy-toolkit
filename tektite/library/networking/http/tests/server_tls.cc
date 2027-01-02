@@ -192,10 +192,12 @@ TEST_CASE("TLS server sends and receives HTTP messages and survives a plaintext 
     const auto post = secure.post("/", "echo over TLS");
     REQUIRE(post);
     CHECK(post->body() == "echo over TLS");
+#if RAINY_HAS_CXX20
     client async_secure(host.url(), trusted_client());
     auto pending = async_secure.async_post("/", "async TLS", "text/plain");
     REQUIRE(pending.get());
     CHECK(pending.get()->body() == "async TLS");
+#endif
     host.stop();
     CHECK_FALSE(host.error);
 }
@@ -262,6 +264,7 @@ TEST_CASE("HTTP/2-only server rejects HTTP/1.1 over cleartext and TLS", "[server
     const auto reply = compatible.get("/");
     REQUIRE(reply);
     CHECK(reply->version() == http_version::http_2);
+#if RAINY_HAS_CXX20
     client async_peer(url, trusted_client(protocol_policy::http_2_only));
     auto first = async_peer.async_get("/");
     auto second = async_peer.async_get("/");
@@ -269,6 +272,7 @@ TEST_CASE("HTTP/2-only server rejects HTTP/1.1 over cleartext and TLS", "[server
     REQUIRE(second.get());
     CHECK(first.get()->version() == http_version::http_2);
     CHECK(second.get()->body() == "ok");
+#endif
 }
 
 TEST_CASE("TLS server requires a trusted client certificate when configured", "[server-tls]") {

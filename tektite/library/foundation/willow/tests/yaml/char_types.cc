@@ -106,6 +106,7 @@ TEST_CASE("yaml char_type - char32_t scalars", "[willow][yaml][char_types]") {
     yaml_scalar_round_trip<u32document>(U"true\n");
 }
 
+#if RAINY_HAS_CXX20
 TEST_CASE("yaml char_type - char8_t scalars", "[willow][yaml][char_types]") {
     const auto int_doc = yaml_parse<u8document>(u8"42\n");
     REQUIRE(int_doc.as_integer() == 42);
@@ -118,6 +119,7 @@ TEST_CASE("yaml char_type - char8_t scalars", "[willow][yaml][char_types]") {
     yaml_scalar_round_trip<u8document>(u8"text\n");
     yaml_scalar_round_trip<u8document>(u8"true\n");
 }
+#endif
 
 TEST_CASE("yaml char_type - block mapping parse and round trip", "[willow][yaml][char_types]") {
     {
@@ -152,6 +154,7 @@ TEST_CASE("yaml char_type - block mapping parse and round trip", "[willow][yaml]
         REQUIRE(doc[U"c"].size() == 2);
         yaml_scalar_round_trip<u32document>(U"a: 1\nb: text\nc: [1, 2]\n");
     }
+#if RAINY_HAS_CXX20
     {
         const auto doc = yaml_parse<u8document>(u8"a: 1\nb: text\nc: [1, 2]\n");
         REQUIRE(doc[u8"a"].as_integer() == 1);
@@ -160,4 +163,5 @@ TEST_CASE("yaml char_type - block mapping parse and round trip", "[willow][yaml]
         REQUIRE(doc[u8"c"].size() == 2);
         yaml_scalar_round_trip<u8document>(u8"a: 1\nb: text\nc: [1, 2]\n");
     }
+#endif
 }

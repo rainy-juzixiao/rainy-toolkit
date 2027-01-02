@@ -179,7 +179,7 @@ static std::pair<std::future<std::error_code>, std::thread> start_echo_server_th
         }
 
         rainy::collections::array<char, 256> buf{};
-        std::size_t n = stream.read_some(rio::buffer(buf), ec);
+        std::size_t n = stream.read_some(rio::buffer(static_cast<void *>(buf.data()), buf.size()), ec);
         if (ec) {
             promise->set_value(ec);
             return;
@@ -241,7 +241,7 @@ static std::pair<std::future<std::error_code>, std::thread> start_echo_server_bu
         if (ec) { promise->set_value(ec); return; }
 
         collections::array<char, 1> drain{};
-        stream.read_some(rio::buffer(drain), ec);
+        stream.read_some(rio::buffer(static_cast<void *>(drain.data()), drain.size()), ec);
         ec.clear();
 
         stream.shutdown(ec);
@@ -390,7 +390,7 @@ TEST_CASE("ssl_stream: read_some before handshake gives not_connected", "[ssl_er
     rssl::stream<socket_t> stream(utility::move(sock), ctx);
     rainy::collections::array<char, 64> buf{};
     std::error_code ec;
-    std::size_t n = stream.read_some(rio::buffer(buf), ec);
+    std::size_t n = stream.read_some(rio::buffer(static_cast<void *>(buf.data()), buf.size()), ec);
     CHECK(ec == std::make_error_code(std::errc::not_connected));
     CHECK(n == 0);
 }
@@ -445,7 +445,7 @@ TEST_CASE("ssl_stream: synchronous TLS 1.2 handshake client <-> server", "[ssl_h
     REQUIRE_FALSE(ec);
 
     rainy::collections::array<char, 64> buf{};
-    std::size_t n = stream.read_some(rio::buffer(buf), ec);
+    std::size_t n = stream.read_some(rio::buffer(static_cast<void *>(buf.data()), buf.size()), ec);
     REQUIRE_FALSE(ec);
     CHECK(std::string(buf.data(), n) == msg);
 
@@ -483,9 +483,9 @@ TEST_CASE("ssl_stream: repeated handshake does not crash", "[ssl_handshake]") {
 
     // Drain server so its thread exits cleanly.
     const rainy::core::text::string drain = "x";
-    stream.write_some(rio::buffer(drain), ec);
+    stream.write_some(rio::buffer(static_cast<const void *>(drain.data()), drain.size()), ec);
     rainy::collections::array<char, 8> tmp{};
-    stream.read_some(rio::buffer(tmp), ec);
+    stream.read_some(rio::buffer(static_cast<void *>(tmp.data()), tmp.size()), ec);
     stream.shutdown(ec);
 
     server_fut.get();
@@ -529,7 +529,7 @@ TEST_CASE("ssl_stream: async_handshake completes without error", "[ssl_async_han
         const rainy::core::text::string msg = "async_ping";
         stream.write_some(rio::buffer(msg), ec);
         rainy::collections::array<char, 64> buf{};
-        stream.read_some(rio::buffer(buf), ec);
+        stream.read_some(rio::buffer(static_cast<void *>(buf.data()), buf.size()), ec);
         stream.shutdown(ec);
     }
 
@@ -562,12 +562,12 @@ TEST_CASE("ssl_stream: write_some + read_some echo round-trip", "[ssl_io]") {
     REQUIRE_FALSE(ec);
 
     const rainy::core::text::string payload = "Hello, TLS 1.2!";
-    std::size_t written = stream.write_some(rio::buffer(payload), ec);
+    std::size_t written = stream.write_some(rio::buffer(static_cast<const void *>(payload.data()), payload.size()), ec);
     REQUIRE_FALSE(ec);
     CHECK(written == payload.size());
 
     rainy::collections::array<char, 128> buf{};
-    std::size_t read = stream.read_some(rio::buffer(buf), ec);
+    std::size_t read = stream.read_some(rio::buffer(static_cast<void *>(buf.data()), buf.size()), ec);
     REQUIRE_FALSE(ec);
     CHECK(std::string(buf.data(), read) == payload);
 
@@ -604,7 +604,7 @@ TEST_CASE("ssl_stream: two consecutive write_some calls are received intact", "[
     REQUIRE_FALSE(ec);
 
     collections::array<char, 64> buf{};
-    std::size_t n = stream.read_some(rio::buffer(buf), ec);
+    std::size_t n = stream.read_some(rio::buffer(static_cast<void *>(buf.data()), buf.size()), ec);
     REQUIRE_FALSE(ec);
     CHECK(std::string(buf.data(), n) == "abcdef");
 
@@ -645,13 +645,13 @@ TEST_CASE("ssl_stream: async_write_some + async_read_some echo round-trip", "[ss
     std::size_t bytes_written = 0, bytes_read = 0;
     int pending = 2;
 
-    stream.async_write_some(rio::buffer(payload), [&](std::error_code e, std::size_t n) {
+    stream.async_write_some(rio::buffer(static_cast<const void *>(payload.data()), payload.size()), [&](std::error_code e, std::size_t n) {
         write_ec = e;
         bytes_written = n;
         --pending;
     });
 
-    stream.async_read_some(rio::buffer(recv_buf), [&](std::error_code e, std::size_t n) {
+    stream.async_read_some(rio::buffer(static_cast<void *>(recv_buf.data()), recv_buf.size()), [&](std::error_code e, std::size_t n) {
         read_ec = e;
         bytes_read = n;
         --pending;
@@ -703,7 +703,7 @@ TEST_CASE("ssl_stream: async_read_some before handshake fires handler with not_c
     std::error_code captured;
     bool called = false;
 
-    stream.async_read_some(rio::buffer(buf), [&](std::error_code e, std::size_t) {
+    stream.async_read_some(rio::buffer(static_cast<void *>(buf.data()), buf.size()), [&](std::error_code e, std::size_t) {
         captured = e;
         called = true;
     });
@@ -740,7 +740,7 @@ TEST_CASE("ssl_stream: synchronous shutdown after handshake succeeds", "[ssl_shu
     const rainy::core::text::string msg = "bye";
     stream.write_some(rio::buffer(msg), ec);
     rainy::collections::array<char, 8> tmp{};
-    stream.read_some(rio::buffer(tmp), ec);
+    stream.read_some(rio::buffer(static_cast<void *>(tmp.data()), tmp.size()), ec);
 
     stream.shutdown(ec);
     CHECK_FALSE(ec);
@@ -777,7 +777,7 @@ TEST_CASE("ssl_stream: async_shutdown invokes handler without error", "[ssl_shut
     const rainy::core::text::string msg = "async_bye";
     stream.write_some(rio::buffer(msg), ec);
     rainy::collections::array<char, 16> tmp{};
-    stream.read_some(rio::buffer(tmp), ec);
+    stream.read_some(rio::buffer(static_cast<void *>(tmp.data()), tmp.size()), ec);
 
     std::error_code shutdown_ec;
     bool called = false;

@@ -154,7 +154,7 @@ TEST_CASE("HTTP/3 sends buffered and streaming bodies through the same client an
     });
     server.service.post("/echo", [](const request &message) { return response{}.body(message.body()); });
     server.service.get("/failure", [](const request &) -> response { throw 1; });
-    server.service.post("/stream", [](const request &message) {
+    server.service.post("/stream", [byte_count](const request &message) {
         std::size_t count = 0;
         bool correct = true;
         const auto read = message.read_body([&](string_view chunk) -> std::error_code {

@@ -321,6 +321,12 @@ namespace rainy::core::container::implements {
     template <typename Tuple, std::size_t Offset, typename... Types>
     class tuple_impl;
 
+    template <std::size_t I, typename Uty, typename Head, typename... Rest>
+    constexpr Head &get_val(tuple_impl<Uty, I, Head, Rest...> &t) noexcept;
+
+    template <std::size_t I, typename Uty, typename Head, typename... Rest>
+    constexpr const Head &get_val(const tuple_impl<Uty, I, Head, Rest...> &t) noexcept;
+
     template <typename Tuple, std::size_t Offset, typename Head>
     class tuple_impl<Tuple, Offset, Head> {
     protected:
@@ -342,6 +348,7 @@ namespace rainy::core::container::implements {
             value(_make_head<Head>(alloc, utility::forward<HeadArg>(head_arg), _alloc_tag<Head, Alloc, HeadArg &&>{})) {
         }
 
+    public:
         static constexpr Head &myhead(tuple_impl &t) noexcept {
             return t.value;
         }
@@ -350,18 +357,7 @@ namespace rainy::core::container::implements {
             return t.value;
         }
 
-        template <std::size_t I, typename Uty, typename Hd, typename... Rest>
-        friend constexpr Hd &get_val(implements::tuple_impl<Uty, I, Hd, Rest...> &) noexcept;
-
-        template <std::size_t I, typename Uty, typename Hd, typename... Rest>
-        friend constexpr const Hd &get_val(const implements::tuple_impl<Uty, I, Hd, Rest...> &) noexcept;
-
-        template <std::size_t I, typename Uty, typename Hd>
-        friend constexpr Hd &get_val(implements::tuple_impl<Uty, I, Hd> &) noexcept;
-
-        template <std::size_t I, typename Uty, typename Hd>
-        friend constexpr const Hd &get_val(const implements::tuple_impl<Uty, I, Hd> &) noexcept;
-
+    protected:
         constexpr void swap_impl(tuple_impl &right) noexcept(type_traits::properties::is_nothrow_swappable_v<Head>) {
             using std::swap;
             swap(value, right.value);
@@ -392,6 +388,7 @@ namespace rainy::core::container::implements {
             value(_make_head<Head>(alloc, utility::forward<HeadArg>(head_arg), _alloc_tag<Head, Alloc, HeadArg &&>{})) {
         }
 
+    public:
         static constexpr Head &myhead(tuple_impl &t) noexcept {
             return t.value;
         }
@@ -400,18 +397,7 @@ namespace rainy::core::container::implements {
             return t.value;
         }
 
-        template <std::size_t I, typename Uty, typename Hd, typename... Rs>
-        friend constexpr Hd &get_val(implements::tuple_impl<Uty, I, Hd, Rs...> &) noexcept;
-
-        template <std::size_t I, typename Uty, typename Hd, typename... Rs>
-        friend constexpr const Hd &get_val(const implements::tuple_impl<Uty, I, Hd, Rs...> &) noexcept;
-
-        template <std::size_t I, typename Uty, typename Hd>
-        friend constexpr Hd &get_val(implements::tuple_impl<Uty, I, Hd> &) noexcept;
-
-        template <std::size_t I, typename Uty, typename Hd>
-        friend constexpr const Hd &get_val(const implements::tuple_impl<Uty, I, Hd> &) noexcept;
-
+    protected:
         constexpr void swap_impl(tuple_impl &right) noexcept(type_traits::properties::is_nothrow_swappable_v<Head> &&
                                                              (type_traits::properties::is_nothrow_swappable_v<Rest> && ...)) {
             using std::swap;
@@ -1724,6 +1710,11 @@ namespace rainy::core::container {
             return implements::compare_tuple_elements(left, right, type_traits::helper::make_index_sequence<sizeof...(TTypes)>{});
         }
     }
+
+    template <typename... TTypes, typename... UTypes>
+    constexpr bool operator!=(const tuple<TTypes...> &left, const tuple<UTypes...> &right) {
+        return !(left == right);
+    }
 }
 
 
@@ -1744,6 +1735,7 @@ namespace rainy::container {
     using rainy::core::container::tuple_size;
     using rainy::core::container::tuple_size_v;
     using rainy::core::container::operator==;
+    using rainy::core::container::operator!=;
 }
 
 

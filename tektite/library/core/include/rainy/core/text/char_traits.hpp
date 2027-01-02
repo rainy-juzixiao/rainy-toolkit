@@ -290,7 +290,7 @@ namespace rainy::core::text {
          * @param right 右字符
          * @return 两个字符相等时返回 true
          */
-        static RAINY_CONSTEXPR20 bool eq(const char_type left, const char_type right) noexcept {
+        static constexpr bool eq(const char_type left, const char_type right) noexcept {
             return left == right;
         }
 

@@ -18,6 +18,7 @@
 // NOLINTBEGIN
 
 #include <exception>
+#include <system_error>
 #include <rainy/core/diagnostics/source_location.hpp>
 #include <rainy/core/platform.hpp>
 #include <rainy/core/text/string.hpp>

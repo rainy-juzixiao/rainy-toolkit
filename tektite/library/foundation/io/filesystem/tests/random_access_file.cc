@@ -341,7 +341,7 @@ TEST_CASE_METHOD(RandomAccessFileFixture,
             std::size_t transferred = 0;
             rainy::collections::vector<char> buf(10);
 
-            file.async_read_some_at(0, io::buffer(buf),
+            file.async_read_some_at(0, io::buffer(static_cast<void *>(buf.data()), buf.size()),
                 [&](std::error_code ec, std::size_t n) {
                     async_ec    = ec;
                     transferred = n;
@@ -363,12 +363,12 @@ TEST_CASE_METHOD(RandomAccessFileFixture,
             Result r1, r2;
             rainy::collections::vector<char> buf1(5), buf2(5);
 
-            file.async_read_some_at(0, io::buffer(buf1),
+            file.async_read_some_at(0, io::buffer(static_cast<void *>(buf1.data()), buf1.size()),
                 [&](std::error_code ec, std::size_t n) {
                     r1 = {true, ec, n};
                 });
 
-            file.async_read_some_at(10, io::buffer(buf2),
+            file.async_read_some_at(10, io::buffer(static_cast<void *>(buf2.data()), buf2.size()),
                 [&](std::error_code ec, std::size_t n) {
                     r2 = {true, ec, n};
                 });
@@ -392,7 +392,7 @@ TEST_CASE_METHOD(RandomAccessFileFixture,
             std::size_t transferred = 0;
             rainy::collections::vector<char> buf(content.size() + 100);
 
-            file.async_read_some_at(0, io::buffer(buf),
+            file.async_read_some_at(0, io::buffer(static_cast<void *>(buf.data()), buf.size()),
                 [&](std::error_code ec, std::size_t n) {
                     async_ec    = ec;
                     transferred = n;

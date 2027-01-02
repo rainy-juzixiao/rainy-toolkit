@@ -146,8 +146,11 @@ namespace rainy::foundation::willow::cbor::implements {
 
         template <typename Char>
         static void encode_text(const Char *data, const std::size_t size, byte_buffer &out, const bool byte_string = false) {
-            if constexpr (type_traits::type_relations::is_same_v<char_type, char> ||
-                          type_traits::type_relations::is_same_v<char_type, char8_t>) {
+            if constexpr (type_traits::type_relations::is_same_v<char_type, char>
+#if RAINY_HAS_CXX20
+                          || type_traits::type_relations::is_same_v<char_type, char8_t>
+#endif
+            ) {
                 if (size > static_cast<std::size_t>((utility::numeric_limits<std::uint64_t>::max)())) {
                     throw_cbor_serialize_error("a cbor string exceeds the 64-bit length limit");
                 }

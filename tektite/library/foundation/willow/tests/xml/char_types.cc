@@ -73,6 +73,7 @@ TEST_CASE("xml char_type - char32_t elements", "[willow][xml][char_types]") {
     xml_round_trip<u32document>(U"<r a=\"1\"><b>2</b></r>");
 }
 
+#if RAINY_HAS_CXX20
 TEST_CASE("xml char_type - char8_t elements", "[willow][xml][char_types]") {
     const auto doc = xml_parse<u8document>(u8"<port>8080</port>");
     REQUIRE(doc[u8"port"].as_string() == u8"8080");
@@ -80,7 +81,9 @@ TEST_CASE("xml char_type - char8_t elements", "[willow][xml][char_types]") {
     xml_round_trip<u8document>(u8"<port>8080</port>");
     xml_round_trip<u8document>(u8"<r a=\"1\"><b>2</b></r>");
 }
+#endif
 
+#if RAINY_HAS_CXX20
 TEST_CASE("xml char_type - entities decode for every width", "[willow][xml][char_types]") {
     REQUIRE(xml_parse<document>("<r>a &amp; b</r>")["r"].as_string() == "a & b");
     REQUIRE(xml_parse<wdocument>(L"<r>a &amp; b</r>")[L"r"].as_string() == L"a & b");
@@ -89,6 +92,9 @@ TEST_CASE("xml char_type - entities decode for every width", "[willow][xml][char
     REQUIRE(xml_parse<u8document>(u8"<r>a &amp; b</r>")[u8"r"].as_string() == u8"a & b");
 }
 
+#endif
+
+#if RAINY_HAS_CXX20
 TEST_CASE("xml char_type - the declaration decodes for every width", "[willow][xml][char_types]") {
     REQUIRE(xml_parse<document>("<?xml version=\"1.0\"?><r/>").declaration().version == "1.0");
     REQUIRE(xml_parse<wdocument>(L"<?xml version=\"1.0\"?><r/>").declaration().version == L"1.0");
@@ -96,3 +102,5 @@ TEST_CASE("xml char_type - the declaration decodes for every width", "[willow][x
     REQUIRE(xml_parse<u32document>(U"<?xml version=\"1.0\"?><r/>").declaration().version == U"1.0");
     REQUIRE(xml_parse<u8document>(u8"<?xml version=\"1.0\"?><r/>").declaration().version == u8"1.0");
 }
+
+#endif

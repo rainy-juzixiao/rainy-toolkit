@@ -756,7 +756,7 @@ TEST_CASE("multithreaded fetch_add stress", "[atomic][multithread]") {
     std::vector<std::thread> pool;
     pool.reserve(thread_count);
     for (int i = 0; i < thread_count; ++i) {
-        pool.emplace_back([&counter] {
+        pool.emplace_back([&counter, iterations] {
             for (int j = 0; j < iterations; ++j) {
                 counter.fetch_add(1, memory_order::relaxed);
             }
@@ -777,7 +777,7 @@ TEST_CASE("multithreaded fetch_add returns distinct old values", "[atomic][multi
     std::vector<std::thread> pool;
     pool.reserve(thread_count);
     for (int i = 0; i < thread_count; ++i) {
-        pool.emplace_back([&counter, &seen, i] {
+        pool.emplace_back([&counter, &seen, i, iterations] {
             seen[i].reserve(iterations);
             for (int j = 0; j < iterations; ++j) {
                 seen[i].push_back(counter.fetch_add(1, memory_order::relaxed));
@@ -806,7 +806,7 @@ TEST_CASE("multithreaded atomic_flag spinlock", "[atomic][atomic-flag][multithre
     std::vector<std::thread> pool;
     pool.reserve(thread_count);
     for (int i = 0; i < thread_count; ++i) {
-        pool.emplace_back([&lock, &counter] {
+        pool.emplace_back([&lock, &counter, iterations] {
             for (int j = 0; j < iterations; ++j) {
                 while (lock.test_and_set(memory_order::acquire)) {
                 }
@@ -828,7 +828,7 @@ TEST_CASE("multithreaded cas counter", "[atomic][multithread]") {
     std::vector<std::thread> pool;
     pool.reserve(thread_count);
     for (int i = 0; i < thread_count; ++i) {
-        pool.emplace_back([&counter] {
+        pool.emplace_back([&counter, iterations] {
             for (int j = 0; j < iterations; ++j) {
                 int expected = counter.load(memory_order::relaxed);
                 while (!counter.compare_exchange_weak(expected, expected + 1, memory_order::acq_rel, memory_order::relaxed)) {
@@ -855,7 +855,7 @@ TEST_CASE("multithreaded exchange atomicity (lock-free stack)", "[atomic][multit
     std::vector<std::thread> pool;
     pool.reserve(thread_count);
     for (int i = 0; i < thread_count; ++i) {
-        pool.emplace_back([&nodes, &head, i] {
+        pool.emplace_back([&nodes, &head, i, iterations] {
             for (int j = 0; j < iterations; ++j) {
                 node *n = &nodes[static_cast<std::size_t>(i * iterations + j)];
                 n->value = i * iterations + j;

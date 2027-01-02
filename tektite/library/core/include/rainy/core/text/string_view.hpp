@@ -17,6 +17,7 @@
 #define RAINY_YESOD_TEXT_STRING_VIEW_HPP
 
 // NOLINTBEGIN
+#include <stdexcept>
 #include <rainy/core/platform.hpp>
 #include <rainy/core/text/char_traits.hpp>
 #include <rainy/core/text/fwd.hpp>

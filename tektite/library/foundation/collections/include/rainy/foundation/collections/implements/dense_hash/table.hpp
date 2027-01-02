@@ -265,7 +265,8 @@ namespace rainy::foundation::collections::implements {
             if constexpr (IsMap) {
                 return insert_stored(stored_type(value.first, value.second));
             } else {
-                return insert_stored(stored_type(value));
+                stored_type stored(value);
+                return insert_stored(utility::move(stored));
             }
         }
 
@@ -273,7 +274,8 @@ namespace rainy::foundation::collections::implements {
             if constexpr (IsMap) {
                 return insert_stored(stored_type(utility::move(value.first), utility::move(value.second)));
             } else {
-                return insert_stored(stored_type(utility::move(value)));
+                stored_type stored(utility::move(value));
+                return insert_stored(utility::move(stored));
             }
         }
 

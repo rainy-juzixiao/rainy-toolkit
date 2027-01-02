@@ -1833,7 +1833,7 @@ namespace rainy::core::collections {
          */
         RAINY_NODISCARD RAINY_CONSTEXPR20 vector right(size_type n) const {
             const size_type sz = size();
-            if (n > sz or n == 0) {
+            if (n > sz || n == 0) {
                 return vector(get_allocator());
             }
             return slice(sz - n, sz);

@@ -27,6 +27,7 @@ if (RAINY_ENABLE_TESTING)
 
     rainy_load_flodar_files("${CMAKE_CURRENT_SOURCE_DIR}/tests" ".cc" RAINY_FOUNDATION_CONCURRENT_COLLECTIONS_TEST_FILES)
 
+
     add_executable(rainy-toolkit-foundation-concurrent-collections-unit-test ${RAINY_FOUNDATION_CONCURRENT_COLLECTIONS_TEST_FILES})
 
     target_link_libraries(rainy-toolkit-foundation-concurrent-collections-unit-test PRIVATE Catch2::Catch2WithMain rainy-toolkit-foundation-concurrent-collections rainy-toolkit-foundation-concurrency)

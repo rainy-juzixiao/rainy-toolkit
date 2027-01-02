@@ -584,7 +584,8 @@ namespace rainy::core::meta {
     template <typename Enum>
     constexpr rain_fn enum_name(Enum EnumValue)
         -> type_traits::other_trans::enable_if_t<type_traits::primary_types::is_enum_v<Enum>, text::string_view> {
-        for (constexpr auto entries = enum_entries<Enum>(); const auto &[enum_value, enum_name]: entries) {
+        constexpr auto entries = enum_entries<Enum>();
+        for (const auto &[enum_value, enum_name]: entries) {
             if (enum_value == EnumValue) {
                 return enum_name;
             }
@@ -670,7 +671,8 @@ namespace rainy::core::meta {
     template <typename Enum, typename Pred = std::equal_to<>>
     constexpr rain_fn enum_cast(const text::string_view name, Pred pred = {}) noexcept
         -> implements::enable_if_t<Enum, container::optional<Enum>, Pred> {
-        for (constexpr auto entries = enum_entries<Enum>(); const auto &[enum_value, enum_name]: entries) {
+        constexpr auto entries = enum_entries<Enum>();
+        for (const auto &[enum_value, enum_name]: entries) {
             if (algorithm::equal(name.begin(), name.end(), enum_name.begin(), enum_name.end(), pred)) {
                 return enum_value;
             }

@@ -54,7 +54,10 @@ namespace rainy::networking::http::implements {
                 decoded.push_back(field);
             }
         }
-        decoded.push_back(header_field{.name = "Content-Length", .value = decimal_string(length)});
+        header_field content_length;
+        content_length.name = "Content-Length";
+        content_length.value = decimal_string(length);
+        decoded.push_back(utility::move(content_length));
         headers.swap(decoded);
     }
 
@@ -103,7 +106,9 @@ namespace rainy::networking::http::implements {
                 error = std::make_error_code(std::errc::invalid_argument);
                 return false;
             }
-            auto field = header_field{.name = core::text::string(name), .value = core::text::string(value)};
+            header_field field;
+            field.name = core::text::string(name);
+            field.value = core::text::string(value);
             const auto lower = field.name.to_lower_copy();
             if (lower == "transfer-encoding") {
                 if (fields.has_transfer_encoding) {

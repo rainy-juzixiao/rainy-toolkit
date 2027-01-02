@@ -103,6 +103,8 @@ namespace rainy::core {
         using value_type = typename V::value_type;
         using iterator_category = std::random_access_iterator_tag;
         using difference_type = simd_size_type;
+        using pointer = void;
+        using reference = value_type;
 
         RAINY_CONSTEXPR26 simd_iterator() noexcept = default;
         RAINY_CONSTEXPR26 simd_iterator(const simd_iterator &) = default;

@@ -14,16 +14,21 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: ${{ matrix.arch }} - ${{ matrix.os }}
+    name: ${{ matrix.arch }} - ${{ matrix.os }} (C++${{ matrix.cxx_standard }})
     runs-on: ${{ matrix.runner }}
+    env:
+      RAINY_CI_CXX_STANDARD: ${{ matrix.cxx_standard }}
 
     if: |
-      github.event_name == 'pull_request' || 
+      github.event_name == 'pull_request' ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && !github.event.pull_request)
 
     strategy:
       fail-fast: false
       matrix:
+        runner: [macos-latest, macos-26, macos-15-intel, macos-26-intel]
+        cxx_standard: ['17', '20']
         include:
           # Apple Silicon (ARM64)
           - arch: arm64
@@ -67,6 +72,7 @@ jobs:
         run: |
           cmake -S . -B build-release-on -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} \
             -DRAINY_ENABLE_COMPRESSION=ON \
             -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
@@ -79,13 +85,16 @@ jobs:
             -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 
       - name: Build (gzip ON)
-        run: cmake --build build-release-on -j$(sysctl -n hw.ncpu)
+        shell: bash
+        run: |
+          cmake --build build-release-on -j$(sysctl -n hw.ncpu)
 
       - name: Configure CMake (gzip OFF)
         shell: bash
         run: |
           cmake -S . -B build-release-off -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=${{ matrix.cxx_standard }} \
             -DRAINY_ENABLE_COMPRESSION=OFF \
             -DCMAKE_TOOLCHAIN_FILE="$RAINY_CI_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_MANIFEST_DIR="$RAINY_CI_VCPKG_MANIFEST" \
@@ -99,11 +108,17 @@ jobs:
 
       - name: Build (gzip OFF)
         id: build-off
-        run: cmake --build build-release-off -j$(sysctl -n hw.ncpu)
+        shell: bash
+        run: |
+          cmake --build build-release-off -j$(sysctl -n hw.ncpu)
 
       - name: Run tests (gzip ON)
-        run: ctest --test-dir build-release-on --output-on-failure --no-tests=error
+        shell: bash
+        run: |
+          ctest --test-dir build-release-on --output-on-failure --no-tests=error
 
       - name: Run tests (gzip OFF)
         if: ${{ !cancelled() && steps.build-off.outcome == 'success' }}
-        run: ctest --test-dir build-release-off --output-on-failure --no-tests=error
+        shell: bash
+        run: |
+          ctest --test-dir build-release-off --output-on-failure --no-tests=error

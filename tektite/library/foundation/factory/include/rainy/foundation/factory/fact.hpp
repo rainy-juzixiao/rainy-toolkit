@@ -161,7 +161,7 @@ namespace rainy::foundation::fact {
         }
 
         bool contains(const product_key &id) const noexcept {
-            return storage.contains(id);
+            return storage.find(id) != storage.end();
         }
 
         template <typename Producer>

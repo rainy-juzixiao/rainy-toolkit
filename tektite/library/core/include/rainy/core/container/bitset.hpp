@@ -80,7 +80,7 @@ namespace rainy::core::container {
              * \lang simp-chinese
              * @brief 析构函数。
              */
-            constexpr ~reference() = default;
+            RAINY_CONSTEXPR20 ~reference() = default;
 
             /**
              * \lang english
@@ -864,6 +864,10 @@ namespace rainy::core::container {
                 }
             }
             return true;
+        }
+
+        constexpr bool operator!=(const bitset &right) const noexcept {
+            return !(*this == right);
         }
 
         /**

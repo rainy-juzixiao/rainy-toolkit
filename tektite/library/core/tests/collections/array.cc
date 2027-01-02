@@ -19,9 +19,19 @@
 #include <catch2/catch_all.hpp>
 
 using namespace rainy;
+
+#if RAINY_HAS_CXX20
+#define RAINY_TEST_CONSTEXPR constexpr
+#define RAINY_STATIC_REQUIRE(...) STATIC_REQUIRE(__VA_ARGS__)
+#else
+#define RAINY_TEST_CONSTEXPR
+#define RAINY_STATIC_REQUIRE(...) REQUIRE(__VA_ARGS__)
+#endif
+
+
 using namespace rainy::collections;
 
-constexpr bool test_initializer_list_constructor_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_initializer_list_constructor_constexpr() {
     array<int, 5> arr = {1, 2, 3, 4, 5};
     return arr.size() == 5 && arr[0] == 1 && arr[1] == 2 && arr[2] == 3 && arr[3] == 4 && arr[4] == 5;
 }
@@ -37,11 +47,11 @@ TEST_CASE("array initializer_list constructor", "[array]") {
         REQUIRE(arr[4] == 5);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_initializer_list_constructor_constexpr());
+        RAINY_STATIC_REQUIRE(test_initializer_list_constructor_constexpr());
     }
 }
 
-constexpr bool test_copy_constructor_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_copy_constructor_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     array<int, 3> arr2(arr);
     return arr2[0] == 1 && arr2[1] == 2 && arr2[2] == 3;
@@ -56,11 +66,11 @@ TEST_CASE("array copy constructor", "[array]") {
         REQUIRE(arr2[2] == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_copy_constructor_constexpr());
+        RAINY_STATIC_REQUIRE(test_copy_constructor_constexpr());
     }
 }
 
-constexpr bool test_move_constructor_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_move_constructor_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     array<int, 3> arr2(utility::move(arr));
     return arr2[0] == 1 && arr2[1] == 2 && arr2[2] == 3;
@@ -75,11 +85,11 @@ TEST_CASE("array move constructor", "[array]") {
         REQUIRE(arr2[2] == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_move_constructor_constexpr());
+        RAINY_STATIC_REQUIRE(test_move_constructor_constexpr());
     }
 }
 
-constexpr bool test_count_value_constructor_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_count_value_constructor_constexpr() {
     array<int, 5> arr(3, 42);
     return arr[0] == 42 && arr[1] == 42 && arr[2] == 42 && arr[3] == 0 && arr[4] == 0;
 }
@@ -94,11 +104,11 @@ TEST_CASE("array count value constructor", "[array]") {
         REQUIRE(arr[4] == 0);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_count_value_constructor_constexpr());
+        RAINY_STATIC_REQUIRE(test_count_value_constructor_constexpr());
     }
 }
 
-constexpr bool test_iterator_range_constructor_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_iterator_range_constructor_constexpr() {
     int raw[] = {10, 20, 30};
     array<int, 3> arr(raw, raw + 3);
     return arr[0] == 10 && arr[1] == 20 && arr[2] == 30;
@@ -113,11 +123,11 @@ TEST_CASE("array iterator range constructor", "[array]") {
         REQUIRE(arr[2] == 30);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_iterator_range_constructor_constexpr());
+        RAINY_STATIC_REQUIRE(test_iterator_range_constructor_constexpr());
     }
 }
 
-constexpr bool test_concat_constructor_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_concat_constructor_constexpr() {
     array<int, 2> left = {1, 2};
     array<int, 3> right = {3, 4, 5};
     array<int, 5> arr(left, right);
@@ -136,11 +146,11 @@ TEST_CASE("array concat constructor", "[array]") {
         REQUIRE(arr[4] == 5);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_concat_constructor_constexpr());
+        RAINY_STATIC_REQUIRE(test_concat_constructor_constexpr());
     }
 }
 
-constexpr bool test_size_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_size_constexpr() {
     array<int, 5> arr;
     return arr.size() == 5;
 }
@@ -151,11 +161,11 @@ TEST_CASE("array size", "[array]") {
         REQUIRE(arr.size() == 5);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_size_constexpr());
+        RAINY_STATIC_REQUIRE(test_size_constexpr());
     }
 }
 
-constexpr bool test_max_size_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_max_size_constexpr() {
     array<int, 3> arr;
     return arr.max_size() == 3;
 }
@@ -166,11 +176,11 @@ TEST_CASE("array max_size", "[array]") {
         REQUIRE(arr.max_size() == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_max_size_constexpr());
+        RAINY_STATIC_REQUIRE(test_max_size_constexpr());
     }
 }
 
-constexpr bool test_length_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_length_constexpr() {
     array<int, 4> arr;
     return arr.length() == 4;
 }
@@ -181,11 +191,11 @@ TEST_CASE("array length", "[array]") {
         REQUIRE(arr.length() == 4);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_length_constexpr());
+        RAINY_STATIC_REQUIRE(test_length_constexpr());
     }
 }
 
-constexpr bool test_empty_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_empty_constexpr() {
     array<int, 0> arr;
     return arr.empty();
 }
@@ -198,11 +208,11 @@ TEST_CASE("array empty", "[array]") {
         REQUIRE_FALSE(arr2.empty());
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_empty_constexpr());
+        RAINY_STATIC_REQUIRE(test_empty_constexpr());
     }
 }
 
-constexpr bool test_operator_subscript_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_operator_subscript_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return arr[0] == 1 && arr[1] == 2 && arr[2] == 3;
 }
@@ -217,11 +227,11 @@ TEST_CASE("array operator[]", "[array]") {
         REQUIRE(arr[0] == 10);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_operator_subscript_constexpr());
+        RAINY_STATIC_REQUIRE(test_operator_subscript_constexpr());
     }
 }
 
-constexpr bool test_at_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_at_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return arr.at(0) == 1 && arr.at(1) == 2 && arr.at(2) == 3;
 }
@@ -234,11 +244,11 @@ TEST_CASE("array at", "[array]") {
         REQUIRE(arr.at(2) == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_at_constexpr());
+        RAINY_STATIC_REQUIRE(test_at_constexpr());
     }
 }
 
-constexpr bool test_front_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_front_constexpr() {
     array<int, 3> arr = {10, 20, 30};
     return arr.front() == 10;
 }
@@ -249,11 +259,11 @@ TEST_CASE("array front", "[array]") {
         REQUIRE(arr.front() == 10);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_front_constexpr());
+        RAINY_STATIC_REQUIRE(test_front_constexpr());
     }
 }
 
-constexpr bool test_back_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_back_constexpr() {
     array<int, 3> arr = {10, 20, 30};
     return arr.back() == 30;
 }
@@ -264,11 +274,11 @@ TEST_CASE("array back", "[array]") {
         REQUIRE(arr.back() == 30);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_back_constexpr());
+        RAINY_STATIC_REQUIRE(test_back_constexpr());
     }
 }
 
-constexpr bool test_data_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_data_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return arr.data() != nullptr && *arr.data() == 1;
 }
@@ -280,11 +290,11 @@ TEST_CASE("array data", "[array]") {
         REQUIRE(*arr.data() == 1);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_data_constexpr());
+        RAINY_STATIC_REQUIRE(test_data_constexpr());
     }
 }
 
-constexpr bool test_begin_end_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_begin_end_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return *arr.begin() == 1 && *(arr.end() - 1) == 3;
 }
@@ -296,11 +306,11 @@ TEST_CASE("array begin/end", "[array]") {
         REQUIRE(*(arr.end() - 1) == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_begin_end_constexpr());
+        RAINY_STATIC_REQUIRE(test_begin_end_constexpr());
     }
 }
 
-constexpr bool test_cbegin_cend_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_cbegin_cend_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return *arr.cbegin() == 1 && *(arr.cend() - 1) == 3;
 }
@@ -312,11 +322,11 @@ TEST_CASE("array cbegin/cend", "[array]") {
         REQUIRE(*(arr.cend() - 1) == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_cbegin_cend_constexpr());
+        RAINY_STATIC_REQUIRE(test_cbegin_cend_constexpr());
     }
 }
 
-constexpr bool test_rbegin_rend_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_rbegin_rend_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return *arr.rbegin() == 3 && *(arr.rend() - 1) == 1;
 }
@@ -328,11 +338,11 @@ TEST_CASE("array rbegin/rend", "[array]") {
         REQUIRE(*(arr.rend() - 1) == 1);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_rbegin_rend_constexpr());
+        RAINY_STATIC_REQUIRE(test_rbegin_rend_constexpr());
     }
 }
 
-constexpr bool test_crbegin_crend_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_crbegin_crend_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return *arr.crbegin() == 3 && *(arr.crend() - 1) == 1;
 }
@@ -344,11 +354,11 @@ TEST_CASE("array crbegin/crend", "[array]") {
         REQUIRE(*(arr.crend() - 1) == 1);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_crbegin_crend_constexpr());
+        RAINY_STATIC_REQUIRE(test_crbegin_crend_constexpr());
     }
 }
 
-constexpr bool test_fill_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_fill_constexpr() {
     array<int, 5> arr;
     arr.fill(42);
     return arr[0] == 42 && arr[1] == 42 && arr[2] == 42 && arr[3] == 42 && arr[4] == 42;
@@ -365,11 +375,11 @@ TEST_CASE("array fill", "[array]") {
         REQUIRE(arr[4] == 42);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_fill_constexpr());
+        RAINY_STATIC_REQUIRE(test_fill_constexpr());
     }
 }
 
-constexpr bool test_slice_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_slice_constexpr() {
     array<int, 5> arr = {1, 2, 3, 4, 5};
     auto s = arr.slice<3>(1, 4);
     return s[0] == 2 && s[1] == 3 && s[2] == 4;
@@ -384,11 +394,11 @@ TEST_CASE("array slice", "[array]") {
         REQUIRE(s[2] == 4);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_slice_constexpr());
+        RAINY_STATIC_REQUIRE(test_slice_constexpr());
     }
 }
 
-constexpr bool test_left_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_left_constexpr() {
     array<int, 5> arr = {1, 2, 3, 4, 5};
     auto l = arr.left<3>(3);
     return l[0] == 1 && l[1] == 2 && l[2] == 3;
@@ -403,11 +413,11 @@ TEST_CASE("array left", "[array]") {
         REQUIRE(l[2] == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_left_constexpr());
+        RAINY_STATIC_REQUIRE(test_left_constexpr());
     }
 }
 
-constexpr bool test_right_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_right_constexpr() {
     array<int, 5> arr = {1, 2, 3, 4, 5};
     auto r = arr.right<3>(3);
     return r[0] == 3 && r[1] == 4 && r[2] == 5;
@@ -422,11 +432,11 @@ TEST_CASE("array right", "[array]") {
         REQUIRE(r[2] == 5);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_right_constexpr());
+        RAINY_STATIC_REQUIRE(test_right_constexpr());
     }
 }
 
-constexpr bool test_index_of_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_index_of_constexpr() {
     array<int, 5> arr = {10, 20, 30, 40, 50};
     return arr.index_of(30) == 2 && arr.index_of(99) == array<int, 5>::npos;
 }
@@ -438,7 +448,7 @@ TEST_CASE("array index_of", "[array]") {
         REQUIRE(arr.index_of(99) == array<int, 5>::npos);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_index_of_constexpr());
+        RAINY_STATIC_REQUIRE(test_index_of_constexpr());
     }
 }
 
@@ -453,7 +463,7 @@ TEST_CASE("array filter", "[array]") {
     }
 }
 
-constexpr bool test_reverse_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_reverse_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     auto r = arr.reverse();
     return r[0] == 3 && r[1] == 2 && r[2] == 1;
@@ -468,11 +478,11 @@ TEST_CASE("array reverse", "[array]") {
         REQUIRE(r[2] == 1);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_reverse_constexpr());
+        RAINY_STATIC_REQUIRE(test_reverse_constexpr());
     }
 }
 
-constexpr bool test_map_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_map_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     auto m = arr.map([](int x) { return x * 2; });
     return m[0] == 2 && m[1] == 4 && m[2] == 6;
@@ -487,11 +497,11 @@ TEST_CASE("array map", "[array]") {
         REQUIRE(m[2] == 6);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_map_constexpr());
+        RAINY_STATIC_REQUIRE(test_map_constexpr());
     }
 }
 
-constexpr bool test_fold_with_init_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_fold_with_init_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return arr.fold(0) == 6;
 }
@@ -502,11 +512,11 @@ TEST_CASE("array fold with init", "[array]") {
         REQUIRE(arr.fold(0) == 6);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_fold_with_init_constexpr());
+        RAINY_STATIC_REQUIRE(test_fold_with_init_constexpr());
     }
 }
 
-constexpr bool test_fold_with_func_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_fold_with_func_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return arr.fold([](int a, int b) { return a * b; }, 1) == 6;
 }
@@ -517,11 +527,11 @@ TEST_CASE("array fold with func", "[array]") {
         REQUIRE(arr.fold([](int a, int b) { return a * b; }, 1) == 6);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_fold_with_func_constexpr());
+        RAINY_STATIC_REQUIRE(test_fold_with_func_constexpr());
     }
 }
 
-constexpr bool test_concat_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_concat_constexpr() {
     array<int, 2> arr1 = {1, 2};
     array<int, 3> arr2 = {3, 4, 5};
     auto c = arr1.concat(arr2);
@@ -540,11 +550,11 @@ TEST_CASE("array concat", "[array]") {
         REQUIRE(c[4] == 5);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_concat_constexpr());
+        RAINY_STATIC_REQUIRE(test_concat_constexpr());
     }
 }
 
-constexpr bool test_swap_member_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_swap_member_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {4, 5, 6};
     arr1.swap(arr2);
@@ -564,11 +574,11 @@ TEST_CASE("array swap member", "[array]") {
         REQUIRE(arr2[2] == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_swap_member_constexpr());
+        RAINY_STATIC_REQUIRE(test_swap_member_constexpr());
     }
 }
 
-constexpr bool test_operator_equal_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_operator_equal_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {1, 2, 3};
     return arr1 == arr2;
@@ -583,11 +593,11 @@ TEST_CASE("array operator==", "[array]") {
         REQUIRE_FALSE(arr1 == arr3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_operator_equal_constexpr());
+        RAINY_STATIC_REQUIRE(test_operator_equal_constexpr());
     }
 }
 
-constexpr bool test_operator_not_equal_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_operator_not_equal_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {4, 5, 6};
     return arr1 != arr2;
@@ -601,11 +611,11 @@ TEST_CASE("array operator!=", "[array]") {
         REQUIRE_FALSE(arr1 != array<int, 3>{1, 2, 3});
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_operator_not_equal_constexpr());
+        RAINY_STATIC_REQUIRE(test_operator_not_equal_constexpr());
     }
 }
 
-constexpr bool test_operator_less_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_operator_less_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {1, 2, 4};
     return arr1 < arr2;
@@ -619,11 +629,11 @@ TEST_CASE("array operator<", "[array]") {
         REQUIRE_FALSE(arr2 < arr1);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_operator_less_constexpr());
+        RAINY_STATIC_REQUIRE(test_operator_less_constexpr());
     }
 }
 
-constexpr bool test_operator_greater_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_operator_greater_constexpr() {
     array<int, 3> arr1 = {1, 2, 4};
     array<int, 3> arr2 = {1, 2, 3};
     return arr1 > arr2;
@@ -637,11 +647,11 @@ TEST_CASE("array operator>", "[array]") {
         REQUIRE_FALSE(arr2 > arr1);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_operator_greater_constexpr());
+        RAINY_STATIC_REQUIRE(test_operator_greater_constexpr());
     }
 }
 
-constexpr bool test_operator_less_equal_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_operator_less_equal_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {1, 2, 3};
     return arr1 <= arr2;
@@ -656,11 +666,11 @@ TEST_CASE("array operator<=", "[array]") {
         REQUIRE(arr1 <= arr3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_operator_less_equal_constexpr());
+        RAINY_STATIC_REQUIRE(test_operator_less_equal_constexpr());
     }
 }
 
-constexpr bool test_operator_greater_equal_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_operator_greater_equal_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {1, 2, 3};
     return arr1 >= arr2;
@@ -675,11 +685,11 @@ TEST_CASE("array operator>=", "[array]") {
         REQUIRE(arr1 >= arr3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_operator_greater_equal_constexpr());
+        RAINY_STATIC_REQUIRE(test_operator_greater_equal_constexpr());
     }
 }
 
-constexpr bool test_copy_assignment_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_copy_assignment_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {4, 5, 6};
     arr1 = arr2;
@@ -696,11 +706,11 @@ TEST_CASE("array copy assignment", "[array]") {
         REQUIRE(arr1[2] == 6);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_copy_assignment_constexpr());
+        RAINY_STATIC_REQUIRE(test_copy_assignment_constexpr());
     }
 }
 
-constexpr bool test_move_assignment_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_move_assignment_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {4, 5, 6};
     arr1 = utility::move(arr2);
@@ -717,11 +727,11 @@ TEST_CASE("array move assignment", "[array]") {
         REQUIRE(arr1[2] == 6);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_move_assignment_constexpr());
+        RAINY_STATIC_REQUIRE(test_move_assignment_constexpr());
     }
 }
 
-constexpr bool test_access_carrays_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_access_carrays_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     auto &car = arr.access_carrays();
     return car[0] == 1 && car[1] == 2 && car[2] == 3;
@@ -736,11 +746,11 @@ TEST_CASE("array access_carrays", "[array]") {
         REQUIRE(car[2] == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_access_carrays_constexpr());
+        RAINY_STATIC_REQUIRE(test_access_carrays_constexpr());
     }
 }
 
-constexpr bool test_zip_with_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_zip_with_constexpr() {
     array<int, 3> arr1 = {1, 2, 3};
     array<int, 3> arr2 = {4, 5, 6};
     auto z = zip_with(arr1, arr2, [](int a, int b) { return a + b; });
@@ -757,11 +767,11 @@ TEST_CASE("array zip_with", "[array]") {
         REQUIRE(z[2] == 9);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_zip_with_constexpr());
+        RAINY_STATIC_REQUIRE(test_zip_with_constexpr());
     }
 }
 
-constexpr bool test_std_get_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_std_get_constexpr() {
     array<int, 3> arr = {1, 2, 3};
     return std::get<0>(arr) == 1 && std::get<1>(arr) == 2 && std::get<2>(arr) == 3;
 }
@@ -774,11 +784,11 @@ TEST_CASE("array std::get", "[array]") {
         REQUIRE(std::get<2>(arr) == 3);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_std_get_constexpr());
+        RAINY_STATIC_REQUIRE(test_std_get_constexpr());
     }
 }
 
-constexpr bool test_in_place_constructor_constexpr() {
+static RAINY_TEST_CONSTEXPR bool test_in_place_constructor_constexpr() {
     array<int, 3> arr(std::in_place, 10, 20, 30);
     return arr[0] == 10 && arr[1] == 20 && arr[2] == 30;
 }
@@ -791,6 +801,6 @@ TEST_CASE("array in_place constructor", "[array]") {
         REQUIRE(arr[2] == 30);
     }
     SECTION("compile time") {
-        STATIC_REQUIRE(test_in_place_constructor_constexpr());
+        RAINY_STATIC_REQUIRE(test_in_place_constructor_constexpr());
     }
 }

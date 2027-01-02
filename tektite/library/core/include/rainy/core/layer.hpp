@@ -964,7 +964,9 @@ namespace rainy::core::layer {
          * @param right 待比较的右侧 space_info 对象
          * @return 若 capacity、free 和 available 成员均相等则返回 true，否则返回 false
          */
-        friend bool operator==(const space_info &left, const space_info &right) = default;
+        friend bool operator==(const space_info &left, const space_info &right) {
+            return left.capacity == right.capacity && left.free == right.free && left.available == right.available;
+        }
     };
 }
 

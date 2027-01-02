@@ -134,7 +134,10 @@ namespace rainy::core::container {
          */
         constexpr movable_box(const movable_box &right) noexcept(
             type_traits::properties::is_nothrow_copy_constructible_v<Ty>)
-            requires(type_traits::properties::is_copy_constructible_v<Ty>) : is_valid_{right.is_valid_} {
+#if RAINY_HAS_CXX20
+            requires(type_traits::properties::is_copy_constructible_v<Ty>)
+#endif
+            : is_valid_{right.is_valid_} {
             if (right.is_valid_) {
                 utility::construct_in_place(value_, static_cast<const Ty &>(right.value_));
             }
@@ -173,7 +176,10 @@ namespace rainy::core::container {
         constexpr movable_box &operator=(const movable_box &right) noexcept(
             type_traits::properties::is_nothrow_copy_constructible_v<Ty> &&
             type_traits::properties::is_nothrow_copy_assignable_v<Ty>)
-            requires(type_traits::properties::is_copyable_v<Ty>) {
+#if RAINY_HAS_CXX20
+            requires(type_traits::properties::is_copyable_v<Ty>)
+#endif
+        {
             if (is_valid_) {
                 if (right.is_valid_) {
                     static_cast<Ty &>(value_) = static_cast<const Ty &>(right.value_);
@@ -364,9 +370,11 @@ namespace rainy::core::container {
          *
          * @param right 要拷贝的源 movable_box
          */
-        constexpr movable_box(const movable_box &right) noexcept(
-            type_traits::properties::is_nothrow_copy_constructible_v<Ty>)
-            requires(type_traits::properties::is_copy_constructible_v<Ty>);
+        constexpr movable_box(const movable_box &right) noexcept(type_traits::properties::is_nothrow_copy_constructible_v<Ty>)
+#if RAINY_HAS_CXX20
+            requires(type_traits::properties::is_copy_constructible_v<Ty>)
+#endif
+            ;
 
         /**
          * \lang english
@@ -397,7 +405,10 @@ namespace rainy::core::container {
         constexpr movable_box &operator=(const movable_box &right) noexcept(
             type_traits::properties::is_nothrow_copy_constructible_v<Ty> &&
             type_traits::properties::is_nothrow_copy_assignable_v<Ty>)
-            requires(type_traits::properties::is_copyable_v<Ty>);
+#if RAINY_HAS_CXX20
+            requires(type_traits::properties::is_copyable_v<Ty>)
+#endif
+            ;
 
         /**
          * \lang english

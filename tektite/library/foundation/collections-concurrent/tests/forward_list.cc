@@ -434,7 +434,7 @@ TEST_CASE("concurrent forward_list reclaims head nodes during concurrent removal
 
     rainy::core::collections::vector<rainy::foundation::concurrency::thread> threads;
     for (int worker = 0; worker < worker_count; ++worker) {
-        threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&values, worker] {
+        threads.emplace_back(rainy::foundation::concurrency::thread::policy::auto_join, [&values, worker, removals_per_worker] {
             for (int i = 0; i < removals_per_worker; ++i) {
                 if (worker % 2 == 0) {
                     values.pop_front();

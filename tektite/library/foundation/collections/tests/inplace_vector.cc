@@ -18,6 +18,16 @@
 
 #include <string>
 
+#if RAINY_HAS_CXX20
+#define RAINY_TEST_CONSTEXPR constexpr
+#define RAINY_STATIC_REQUIRE(...) STATIC_REQUIRE(__VA_ARGS__)
+#else
+#define RAINY_TEST_CONSTEXPR
+#define RAINY_STATIC_REQUIRE(...) REQUIRE(__VA_ARGS__)
+#endif
+
+
+
 using rainy::foundation::collections::inplace_vector;
 
 namespace {
@@ -59,9 +69,15 @@ namespace {
 
 TEST_CASE("inplace_vector construction and size", "[inplace_vector]") {
     SECTION("default construction is empty") {
+#if RAINY_HAS_CXX20
         constexpr inplace_vector<int, 8> vec{};
-        STATIC_REQUIRE(vec.size() == 0);
-        STATIC_REQUIRE(vec.empty());
+        RAINY_STATIC_REQUIRE(vec.size() == 0);
+        RAINY_STATIC_REQUIRE(vec.empty());
+#else
+        inplace_vector<int, 8> vec{};
+        REQUIRE(vec.size() == 0);
+        REQUIRE(vec.empty());
+#endif
     }
 
     SECTION("initializer list construction") {
@@ -110,7 +126,7 @@ TEST_CASE("inplace_vector element access", "[inplace_vector]") {
 
     SECTION("slice produces a sub-vector") {
         auto sub = vec.slice<2>(1, 3);
-        STATIC_REQUIRE(decltype(sub)::capacity() == 2);
+        RAINY_STATIC_REQUIRE(decltype(sub)::capacity() == 2);
         REQUIRE(sub.size() == 2);
         REQUIRE(sub[0] == 2);
         REQUIRE(sub[1] == 3);
@@ -299,7 +315,7 @@ TEST_CASE("inplace_vector works in constant evaluation", "[inplace_vector]") {
         }
         return total;
     };
-    STATIC_REQUIRE(make_sum() == 10);
+    RAINY_STATIC_REQUIRE(make_sum() == 10);
 }
 
 TEST_CASE("inplace_vector respects live storage", "[inplace_vector]") {

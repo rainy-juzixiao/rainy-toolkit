@@ -67,6 +67,7 @@ TEST_CASE("willow facade conversion preserves generic values but not YAML metada
 }
 
 #if RAINY_HAS_CXX20
+#if RAINY_HAS_CXX20
 TEST_CASE("willow facade conversion transcodes Unicode between character encodings", "[willow][facade]") {
     auto source = json::parse(R"({"文本":"中😀"})");
     REQUIRE(source["文本"].as_string() == "中😀");
@@ -92,6 +93,7 @@ TEST_CASE("willow facade conversion transcodes Unicode between character encodin
     yaml::facade<u8document> utf8{from_other_document, utf32};
     REQUIRE(utf8[u8"文本"].as_string() == u8"中😀");
 }
+#endif
 
 namespace {
     struct facade_conversion_message {

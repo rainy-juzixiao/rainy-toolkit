@@ -65,6 +65,7 @@ TEST_CASE("json5 char_type - char32_t parse and round trip", "[willow][json5][ch
     REQUIRE(json5::parse<u32document>(json5::dump(doc)) == doc);
 }
 
+#if RAINY_HAS_CXX20
 TEST_CASE("json5 char_type - char8_t parse and round trip", "[willow][json5][char_types]") {
     const auto doc = json5::parse<u8document>(u8R"({a:0x1F,b:.5,c:'x',d:-3,e:"y"})");
     REQUIRE(doc[u8"a"].as_integer() == 31);
@@ -74,3 +75,4 @@ TEST_CASE("json5 char_type - char8_t parse and round trip", "[willow][json5][cha
     REQUIRE(doc[u8"e"].as_string() == u8"y");
     REQUIRE(json5::parse<u8document>(json5::dump(doc)) == doc);
 }
+#endif

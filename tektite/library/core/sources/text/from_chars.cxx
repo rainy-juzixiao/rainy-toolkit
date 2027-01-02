@@ -20,6 +20,7 @@
 #include <cmath>
 #include <rainy/core/platform.hpp>
 #include <rainy/core/text/charconv.hpp>
+#include <rainy/core/utility/bit.hpp>
 
 namespace rainy::core::text::implements {
     template <typename Floating>
@@ -549,7 +550,7 @@ namespace rainy::core::text::implements {
         using traits = floating_traits<Floating>;
         using uint_type = typename traits::uint_type;
         const uint_type sign_component = static_cast<uint_type>(is_negative) << traits::sign_shift;
-        result = std::bit_cast<Floating>(sign_component);
+        result = rainy::utility::bit_cast<Floating>(sign_component);
     }
 
     template <typename Floating>
@@ -561,7 +562,7 @@ namespace rainy::core::text::implements {
         if constexpr (traits::explicit_integer_bit) {
             magnitude |= static_cast<uint_type>(1) << (traits::mantissa_bits - 1);
         }
-        result = std::bit_cast<Floating>(static_cast<uint_type>(sign_component | magnitude));
+        result = rainy::utility::bit_cast<Floating>(static_cast<uint_type>(sign_component | magnitude));
     }
 
     inline bool should_round_up(const bool lsb_bit, const bool round_bit, const bool has_tail_bits) noexcept {
@@ -598,7 +599,7 @@ namespace rainy::core::text::implements {
         uint_type exponent_component = static_cast<uint_type>(exponent + (traits::exponent_bias + exponent_offset));
         exponent_component <<= traits::exponent_shift;
         const uint_type mantissa_bits = static_cast<uint_type>(mantissa);
-        result = std::bit_cast<Floating>(static_cast<uint_type>(sign_component | (exponent_component + mantissa_bits)));
+        result = rainy::utility::bit_cast<Floating>(static_cast<uint_type>(sign_component | (exponent_component + mantissa_bits)));
     }
 
     template <typename Floating>
@@ -1103,7 +1104,7 @@ namespace rainy::core::text::implements {
         } else {
             uint_value |= 1;
         }
-        value = std::bit_cast<Floating>(uint_value);
+        value = rainy::utility::bit_cast<Floating>(uint_value);
         return {next, std::errc{}};
     }
 }

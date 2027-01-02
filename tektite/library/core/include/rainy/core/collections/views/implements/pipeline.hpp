@@ -99,7 +99,6 @@ namespace rainy::core::collections::views::implements {
 }
 
 namespace rainy::core::collections::views::implements {
-#if RAINY_HAS_CXX20
     template <typename L, typename R, enable_if_range_adaptor_closure<L> = 0, enable_if_range_adaptor_closure<R> = 0,
               typename = type_traits::other_trans::enable_if_t<
                   type_traits::properties::is_constructible_v<type_traits::modifers::remove_cv_t<L>, L> &&
@@ -113,7 +112,6 @@ namespace rainy::core::collections::views::implements {
     constexpr auto operator|(L &&l, R &&r) {
         return utility::forward<R>(r)(utility::forward<L>(l));
     }
-#endif
 }
 
 #endif

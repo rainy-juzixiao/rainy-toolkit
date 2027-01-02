@@ -76,6 +76,10 @@ namespace rainy::foundation::io::filesystem {
             return !right.dir_.owner_before(left.dir_) && !left.dir_.owner_before(right.dir_);
         }
 
+        friend bool operator!=(const directory_iterator &left, const directory_iterator &right) noexcept {
+            return !(left == right);
+        }
+
 #if RAINY_HAS_CXX20
         bool operator==(std::default_sentinel_t) const noexcept {
             return !dir_;
