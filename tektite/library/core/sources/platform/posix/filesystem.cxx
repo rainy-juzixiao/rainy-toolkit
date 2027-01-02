@@ -17,6 +17,7 @@
 
 #if RAINY_USING_LINUX || RAINY_USING_MACOS
 #include <cerrno>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 
@@ -517,8 +518,8 @@ namespace rainy::core::layer {
                     *last_slash = '\0';
                     // 构建完整路径：目录/目标
                     char full[PATH_MAX];
-                    if (const int written = snprintf(full, sizeof(full), "%s/%s", dir, resolved);
-                        std::cmp_greater_equal(written, sizeof(full))) {
+                    if (const int written = std::snprintf(full, sizeof(full), "%s/%s", dir, resolved);
+                        written < 0 || static_cast<std::size_t>(written) >= sizeof(full)) {
                         errno = ENAMETOOLONG;
                         return -1;
                     }
@@ -526,7 +527,7 @@ namespace rainy::core::layer {
                     char normalized[PATH_MAX];
                     if (::realpath(full, normalized) != nullptr) {
                         len = static_cast<ssize_t>(std::strlen(normalized));
-                        if (std::cmp_greater_equal(len, buffer_size)) {
+                        if (len < 0 || static_cast<std::size_t>(len) >= buffer_size) {
                             errno = ERANGE;
                             return len;
                         }
@@ -536,7 +537,7 @@ namespace rainy::core::layer {
                     if (errno == ENOENT) {
                         // 目标不存在，直接返回完整路径
                         len = static_cast<ssize_t>(std::strlen(full));
-                        if (std::cmp_greater_equal(len, buffer_size)) {
+                        if (len < 0 || static_cast<std::size_t>(len) >= buffer_size) {
                             errno = ERANGE;
                             return len;
                         }
@@ -548,7 +549,7 @@ namespace rainy::core::layer {
             }
 
             // 绝对路径，直接返回
-            if (std::cmp_greater_equal(len, buffer_size)) {
+            if (len < 0 || static_cast<std::size_t>(len) >= buffer_size) {
                 errno = ERANGE;
                 return len;
             }
@@ -558,7 +559,7 @@ namespace rainy::core::layer {
         // 不是符号链接，使用 realpath
         if (::realpath(path, resolved) != nullptr) {
             len = static_cast<ssize_t>(std::strlen(resolved));
-            if (std::cmp_greater_equal(len, buffer_size)) {
+            if (len < 0 || static_cast<std::size_t>(len) >= buffer_size) {
                 errno = ERANGE;
                 return len;
             }
@@ -1264,7 +1265,8 @@ namespace rainy::core::layer {
     }
 
     ssize_t temp_directory_path_native(native_cstring out_buffer, const std::size_t buffer_size) { // NOLINT
-        for (const char *candidates[] = {"TMPDIR", "TMP", "TEMP", "TEMPDIR"}; const char *var: candidates) {
+        const char *const candidates[] = {"TMPDIR", "TMP", "TEMP", "TEMPDIR"};
+        for (const char *var : candidates) {
             if (const char *val = ::getenv(var); val && val[0] != '\0') {
                 struct stat st{};
                 if (::stat(val, &st) == 0 && S_ISDIR(st.st_mode)) {
