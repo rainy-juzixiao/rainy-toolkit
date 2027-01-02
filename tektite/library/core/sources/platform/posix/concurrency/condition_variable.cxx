@@ -15,6 +15,8 @@
  */
 #include <rainy/core/layer.hpp>
 
+#include <cerrno>
+
 namespace rainy::core::layer {
     namespace {
         struct mutex_handle {

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 #include <pthread.h>
+
+#include <cerrno>
 #include <rainy/core/layer.hpp>
 
 namespace rainy::core::layer {

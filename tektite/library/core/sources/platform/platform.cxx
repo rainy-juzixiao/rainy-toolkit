@@ -15,6 +15,9 @@
  */
 #include <rainy/core/platform.hpp>
 
+#include <cstdio>
+#include <cstdlib>
+
 namespace rainy::core::implements {
     RAINY_TOOLKIT_API void stl_internal_check(bool result) {
         if (result) {

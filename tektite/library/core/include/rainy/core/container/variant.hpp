@@ -947,7 +947,7 @@ namespace rainy::core::container {
          * @return 此 variant 的引用
          */
         template <typename Ty>
-        constexpr variant &operator=(Ty &&object) {
+        RAINY_CONSTEXPR20 variant &operator=(Ty &&object) {
             try {
                 variant tmp(utility::forward<Ty>(object));
                 base::destroy();
