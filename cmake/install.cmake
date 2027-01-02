@@ -28,13 +28,13 @@ endif ()]=])
         endif ()
     endif ()
     configure_file(
-            "${PROJECT_SOURCE_DIR}/cmake/rainy-toolkitDependencies.cmake.in"
-            "${CMAKE_BINARY_DIR}/rainy-toolkitDependencies.cmake"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/rainy-toolkitDependencies.cmake.in"
+            "${CMAKE_CURRENT_BINARY_DIR}/rainy-toolkitDependencies.cmake"
             @ONLY
     )
 endfunction()
 
-cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL rainy_configure_package_dependencies)
+cmake_language(DEFER CALL rainy_configure_package_dependencies)
 
 write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/rainy-toolkitConfigVersion.cmake"
