@@ -15,10 +15,13 @@
  */
 #ifndef RAINY_CORE_UTILITY_BIT_HPP
 #define RAINY_CORE_UTILITY_BIT_HPP
-#include <bit>
 #include <rainy/core/platform.hpp>
 #include <rainy/core/type_traits/limits.hpp>
 #include <rainy/core/type_traits/properties.hpp>
+
+#if RAINY_HAS_CXX20
+#include <bit>
+#endif
 
 namespace rainy::utility {
     /**
